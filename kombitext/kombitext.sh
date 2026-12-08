@@ -25,7 +25,9 @@ if [ "$1" = install ]; then
         *) T=$D ;;
     esac
     mkdir -p "$T" || { echo "Не мога да създам $T"; exit 1; }
+    [ "$(cd "$SRC" && pwd)" = "$(cd "$T" && pwd)" ] && SAME=1 || SAME=
     for f in libkombitext.so kombitext.sh; do
+        [ -n "$SAME" ] && continue
         cp "$SRC/$f" "$T/$f" || { echo "Не мога да копирам $f"; exit 1; }
         a=$(ls -l "$SRC/$f" | awk '{print $5}'); b=$(ls -l "$T/$f" | awk '{print $5}')
         [ "$a" = "$b" ] || { echo "Размерът на $f не съвпада ($a / $b)"; exit 1; }
