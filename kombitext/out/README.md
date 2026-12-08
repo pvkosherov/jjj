@@ -24,7 +24,7 @@
 ## Употреба
 Влез в мултимедията (в `cmd`):
 ```
-ssh -o HostKeyAlgorithms=+ssh-rsa root@169.254.199.99
+ssh -o HostKeyAlgorithms=+ssh-rsa -o MACs=+hmac-sha1 root@169.254.199.99
 ```
 После (за кратко: `K=/var/opt/hmi/data/rw/kombitext/kombitext.sh`):
 

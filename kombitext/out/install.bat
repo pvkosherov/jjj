@@ -3,7 +3,7 @@ rem kombitext: upload to the head unit over ENET.  Usage: install.bat [IP]   (de
 rem Password: the temporary root password from Bavarian SSH Client (asked 4 times).
 set IP=%1
 if "%IP%"=="" set IP=169.254.199.99
-set SSH=ssh -o HostKeyAlgorithms=+ssh-rsa root@%IP%
+set SSH=ssh -o HostKeyAlgorithms=+ssh-rsa -o MACs=+hmac-sha1 root@%IP%
 echo [1/4] folder...
 %SSH% "mkdir -p /tmp/kombitext" || goto err
 echo [2/4] libkombitext.so...
