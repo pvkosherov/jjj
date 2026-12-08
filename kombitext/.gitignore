@@ -1,0 +1,3 @@
+upstream/
+out/stubs/
+out/*.o
