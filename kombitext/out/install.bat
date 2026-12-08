@@ -4,16 +4,17 @@ rem Password: the temporary root password from Bavarian SSH Client (asked 4 time
 set IP=%1
 if "%IP%"=="" set IP=169.254.199.99
 set SSH=ssh -o HostKeyAlgorithms=+ssh-rsa -o MACs=+hmac-sha1 root@%IP%
-rem the folder on hu-omap; from hu-jacinto it is reached over Qnet
-set T=T=/var/opt/hmi/data/rw/kombitext; case $(uname -n) in hu-jacinto*) T=/net/hu-omap$T;; esac;
+rem everything runs on hu-omap: from hu-jacinto through "on -f hu-omap" (as the CarPlay Advanced installer does)
+set O=O=; case $(uname -n) in hu-jacinto*) O='on -f hu-omap';; esac;
+set D=/var/opt/hmi/data/rw/kombitext
 echo [1/4] folder...
-%SSH% "%T% mkdir -p $T && echo $T" || goto err
+%SSH% "%O% $O /bin/ksh -c 'mkdir -p %D% && uname -n'" || goto err
 echo [2/4] libkombitext.so...
-%SSH% "%T% cat > $T/libkombitext.so" < "%~dp0libkombitext.so" || goto err
+%SSH% "%O% $O /bin/ksh -c 'cat > %D%/libkombitext.so'" < "%~dp0libkombitext.so" || goto err
 echo [3/4] kombitext.sh...
-%SSH% "%T% cat > $T/kombitext.sh" < "%~dp0kombitext.sh" || goto err
+%SSH% "%O% $O /bin/ksh -c 'cat > %D%/kombitext.sh'" < "%~dp0kombitext.sh" || goto err
 echo [4/4] install + KOMBI check...
-%SSH% "%T% sh $T/kombitext.sh install" || goto err
+%SSH% "%O% $O /bin/sh %D%/kombitext.sh install" || goto err
 echo.
 echo OK. "kombi=1" above = the cluster answers.
 pause

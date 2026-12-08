@@ -33,6 +33,7 @@ if [ "$1" = install ]; then
         [ "$a" = "$b" ] || { echo "Размерът на $f не съвпада ($a / $b)"; exit 1; }
     done
     chmod 755 "$T/libkombitext.so" "$T/kombitext.sh"
+    ls -l "$T"    # размери: libkombitext.so трябва да е като в SHA256SUMS / в zip-а
     echo "Инсталирано в $D"
     case "$(uname -n)" in
         hu-jacinto*) exec on -f hu-omap /bin/sh "$D/kombitext.sh" probe ;;
