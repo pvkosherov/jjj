@@ -17,7 +17,10 @@
 #     autostart on [coolant,intake,volt]  engine сам при всяко пускане на мултимедията (ред в /bin/start_screen.sh)
 #     autostart off                    маха реда от /bin/start_screen.sh
 #     autostart                        включен ли е; лог на автоматичния старт
-#     uninstall                        спира и изтрива всичко (и автоматичния старт)
+#     restart [показатели]             engine отначало (менюто го ползва, когато смениш показател)
+#     menu on | menu vehicle | menu off   менюто "Километраж" в iDrive: в Навигация / в Моят автомобил / махане
+#                                      (важи след рестарт на мултимедията)
+#     uninstall                        спира и изтрива всичко (и автоматичния старт, и менюто)
 D=${KT_TEST_D:-/var/opt/hmi/data/rw/kombitext}            # KT_TEST_*: само за тестовете
 DD=${KT_TEST_DD:-/fs/sda1/opt/hmi/data/ID5/kombitext}     # същата папка на диска (/var го няма при зареждане)
 LIB=$D/libkombitext.so
@@ -29,8 +32,12 @@ PAUSE=$SHM/kombitext.paused
 PIDF=$SHM/kombitext.pid
 BLOG=$SHM/kombitext.boot.log
 SS=${KT_TEST_SS:-/bin/start_screen.sh}
+PLUG=${KT_TEST_PLUG:-/var/opt/hmi/data/rw/Plugins}/KombiText    # менюто: HMI плъгин
+PLUG_FILES="libKombiText.so KombiText.manifest KombiText_ALL_Texts.zip"
 MARK='kombitext boot hook'
 HOOK="[ -f $DD/boot.sh ] && /bin/ksh $DD/boot.sh > /dev/null 2>&1 &   # $MARK"
+
+size_of() { set -- $(ls -l "$1" 2> /dev/null); echo "$5"; }    # без awk: на hu-omap го няма
 
 if [ "$1" = install ]; then
     SRC=${0%/*}
@@ -41,11 +48,11 @@ if [ "$1" = install ]; then
     esac
     mkdir -p "$T" || { echo "Не мога да създам $T"; exit 1; }
     [ "$(cd "$SRC" && pwd)" = "$(cd "$T" && pwd)" ] && SAME=1 || SAME=
-    for f in libkombitext.so kombitext.sh boot.sh; do
+    for f in libkombitext.so kombitext.sh boot.sh $PLUG_FILES KombiText.xml KombiText-vehicle.xml; do
         [ -n "$SAME" ] && continue
-        [ "$f" = boot.sh ] && [ ! -f "$SRC/$f" ] && continue
+        case "$f" in libkombitext.so|kombitext.sh) ;; *) [ -f "$SRC/$f" ] || continue ;; esac
         cp "$SRC/$f" "$T/$f" || { echo "Не мога да копирам $f"; exit 1; }
-        a=$(ls -l "$SRC/$f" | awk '{print $5}'); b=$(ls -l "$T/$f" | awk '{print $5}')
+        a=$(size_of "$SRC/$f"); b=$(size_of "$T/$f")
         [ "$a" = "$b" ] || { echo "Размерът на $f не съвпада ($a / $b)"; exit 1; }
     done
     chmod 755 "$T/libkombitext.so" "$T/kombitext.sh"
@@ -128,7 +135,46 @@ hook_off() {
     echo "Редът е махнат от $SS"
 }
 
+# --- менюто "Километраж": папка в Plugins, HMI-то я зарежда при следващото си пускане ---
+menu_on() {    # menu_on КЪДЕ (KombiText.xml = Навигация, KombiText-vehicle.xml = Моят автомобил)
+    for f in $PLUG_FILES "$1"; do
+        [ -f "$D/$f" ] || { echo "Няма $D/$f: качи новата версия (install.bat)"; return 1; }
+    done
+    [ -d "$PLUG" ] && rm -rf "$D/menu-old" && mv "$PLUG" "$D/menu-old"
+    mkdir -p "$PLUG.new" || return 1
+    for f in $PLUG_FILES; do cp "$D/$f" "$PLUG.new/$f" || { rm -rf "$PLUG.new"; return 1; }; done
+    cp "$D/$1" "$PLUG.new/KombiText.xml" || { rm -rf "$PLUG.new"; return 1; }
+    for f in $PLUG_FILES KombiText.xml; do
+        g=$D/$f; [ "$f" = KombiText.xml ] && g=$D/$1
+        [ "$(size_of "$g")" = "$(size_of "$PLUG.new/$f")" ] || { echo "Копието на $f не съвпада"; rm -rf "$PLUG.new"; return 1; }
+    done
+    chmod 755 "$PLUG.new/libKombiText.so"
+    mv "$PLUG.new" "$PLUG" || return 1
+    rm -rf "$D/menu-old"
+    ls -l "$PLUG"
+}
+menu_off() {
+    [ -d "$PLUG" ] || { echo "Менюто не е инсталирано"; return 0; }
+    rm -rf "$D/menu-off"
+    mv "$PLUG" "$D/menu-off" && echo "Менюто е махнато от Plugins (копие: $D/menu-off)"
+}
+
 case "$1" in
+    restart)
+        rm -f "$FILE" "$RUN" "$PAUSE"
+        p=; [ -f "$PIDF" ] && read -r p < "$PIDF"
+        case "$p" in ''|*[!0-9]*) ;; *) i=0; while kill -0 "$p" 2> /dev/null && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done ;; esac
+        exec /bin/sh "$D/kombitext.sh" engine "${2:-coolant,intake,volt}" ;;
+    menu)
+        case "$2" in
+            on|nav) menu_on KombiText.xml || exit 1; W="Навигация" ;;
+            vehicle) menu_on KombiText-vehicle.xml || exit 1; W="Моят автомобил" ;;
+            off) menu_off || exit 1; W= ;;
+            *) [ -d "$PLUG" ] && echo "Менюто е инсталирано: $PLUG" || echo "Менюто не е инсталирано"
+               cat "$SHM/kombitext.menu.log" 2> /dev/null; exit 0 ;;
+        esac
+        [ -n "$W" ] && echo "Менюто \"Километраж\" е в Plugins ($W)."
+        echo "Важи след рестарт на мултимедията: задръж копчето за звука, докато екранът угасне и тръгне отново." ;;
     running)
         is_running ;;
     autostart)
@@ -202,11 +248,12 @@ case "$1" in
     log)
         cat "$LOG" 2>/dev/null || echo "Няма лог" ;;
     uninstall)
+        menu_off
         rm -f "$D/autostart"
         hook_off || { echo "Не изтривам нищо, докато редът е в $SS"; exit 1; }
         rm -f "$FILE" "$RUN"; sleep 3
         rm -rf "$D" "$LOG" "$PAUSE" "$BLOG" "$PIDF"
         echo "Изтрито" ;;
     *)
-        sed -n '2,23p' "$0" ;;
+        sed -n '2,25p' "$0" ;;
 esac

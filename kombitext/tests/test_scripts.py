@@ -97,6 +97,32 @@ class Hook(unittest.TestCase):
         self.assertFalse(os.path.exists(self.b.d))
 
 
+class MenuInstall(unittest.TestCase):
+    def test_menu_on_vehicle_off(self):
+        b = Box()
+        try:
+            plug = os.path.join(b.t.name, "Plugins")
+            b.env["KT_TEST_PLUG"] = plug
+            for n, text in (("libKombiText.so", "so"), ("KombiText.manifest", "m"), ("KombiText_ALL_Texts.zip", "z"),
+                            ("KombiText.xml", 'applicationType="Navigation"'), ("KombiText-vehicle.xml", 'applicationType="VehicleInformation"')):
+                with open(os.path.join(b.d, n), "w") as f:
+                    f.write(text)
+            xml = os.path.join(plug, "KombiText", "KombiText.xml")
+            self.assertEqual(b.run("menu", "on").returncode, 0)
+            self.assertIn("Navigation", open(xml).read())
+            self.assertEqual(b.run("menu", "vehicle").returncode, 0)
+            self.assertIn("VehicleInformation", open(xml).read())
+            self.assertEqual(sorted(os.listdir(os.path.join(plug, "KombiText"))),
+                             ["KombiText.manifest", "KombiText.xml", "KombiText_ALL_Texts.zip", "libKombiText.so"])
+            self.assertEqual(b.run("menu", "off").returncode, 0)
+            self.assertFalse(os.path.exists(os.path.join(plug, "KombiText")))
+            os.remove(os.path.join(b.d, "libKombiText.so"))
+            self.assertNotEqual(b.run("menu", "on").returncode, 0)          # a file missing: nothing installed
+            self.assertFalse(os.path.exists(os.path.join(plug, "KombiText")))
+        finally:
+            b.t.cleanup()
+
+
 class Running(unittest.TestCase):
     def test_dead_engine_is_not_running(self):
         b = Box()

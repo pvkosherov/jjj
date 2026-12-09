@@ -18,8 +18,37 @@ clang "${CF[@]}" -x c -c out/stubs/empty.c -o out/stubs/empty.o
 if llvm-objdump -T out/libkombitext.so | grep UND | grep -q aeabi; then echo "грешка: неразрешени __aeabi_* символи"; exit 1; fi
 echo "Внесени символи (трябва да са от libc.so.3):"
 llvm-objdump -T out/libkombitext.so | awk '/UND/ {print "  " $NF}'
+# менюто "Километраж" (HMI плъгин): вносовете от рамката на HMI-то се свързват едва в колата; тук стигат празни заместители със
+# същите имена (soname), както в CarPlay Advanced build.sh
+clang "${CF[@]}" -c src/menu.cpp -o out/menu.o
+printf '.data\n.globl __exidx_end, __bss_start, _end, _edata, __exidx_start\n__exidx_end: __bss_start: _end: _edata: __exidx_start: .word 0\n.text\n' > out/stubs/fw.s
+for s in $(llvm-nm -u out/menu.o | awk '{print $NF}' | grep '^_ZN3bmw'); do printf '.globl %s\n.type %s,%%function\n%s: bx lr\n' $s $s $s >> out/stubs/fw.s; done
+clang "${CF[@]}" -c out/stubs/fw.s -o out/stubs/fw.o
+"${LD[@]}" -soname libAppFramework.A.so -o out/stubs/libAppFramework.A.so out/stubs/fw.o
+"${LD[@]}" -soname libCoreFramework.A.so -o out/stubs/libCoreFramework.A.so out/stubs/empty.o
+"${LD[@]}" -soname libKombiText.so -o out/libKombiText.so out/menu.o -Lout/stubs -l:libAppFramework.A.so -l:libCoreFramework.A.so -l:libc.so.3
+if llvm-objdump -T out/libKombiText.so | grep UND | grep -q aeabi; then echo "грешка: неразрешени __aeabi_* в libKombiText.so"; exit 1; fi
+llvm-objdump -T out/libKombiText.so | grep -q ' pluginAppInfo$' || { echo "грешка: няма pluginAppInfo"; exit 1; }
+python3 plugin/make_menu.py out
+cp plugin/KombiText.manifest out/
+
 python3 tests/test_host.py "$UP"
 python3 tests/test_scripts.py
+python3 tests/test_menu.py
 cp kombitext.sh boot.sh install.bat out/
-( cd out && sha256sum libkombitext.so kombitext.sh boot.sh > SHA256SUMS )
+# текстовите файлове в един скрипт (едно качване, една парола по-малко): sh kombitext-files.sh <папка>
+{
+    echo '#!/bin/sh'
+    echo '# kombitext: текстовите файлове; пуска се като: sh kombitext-files.sh <папка>'
+    echo 'cd "$1" || exit 1'
+    for f in kombitext.sh boot.sh KombiText.manifest KombiText.xml KombiText-vehicle.xml; do
+        grep -q '^KT_FILE_END$' out/$f && { echo "грешка: $f съдържа KT_FILE_END"; exit 1; }
+        echo "cat > $f <<'KT_FILE_END'"
+        cat out/$f
+        echo 'KT_FILE_END'
+    done
+    echo 'chmod 755 kombitext.sh boot.sh'
+    echo 'echo "текстовите файлове: готово"'
+} > out/kombitext-files.sh
+( cd out && sha256sum libkombitext.so libKombiText.so KombiText_ALL_Texts.zip kombitext-files.sh > SHA256SUMS )
 echo "Готово: out/libkombitext.so"
