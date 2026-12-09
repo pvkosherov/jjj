@@ -19,6 +19,7 @@ if llvm-objdump -T out/libkombitext.so | grep UND | grep -q aeabi; then echo "г
 echo "Внесени символи (трябва да са от libc.so.3):"
 llvm-objdump -T out/libkombitext.so | awk '/UND/ {print "  " $NF}'
 python3 tests/test_host.py "$UP"
-cp kombitext.sh install.bat out/
-( cd out && sha256sum libkombitext.so kombitext.sh > SHA256SUMS )
+python3 tests/test_scripts.py
+cp kombitext.sh boot.sh install.bat out/
+( cd out && sha256sum libkombitext.so kombitext.sh boot.sh > SHA256SUMS )
 echo "Готово: out/libkombitext.so"

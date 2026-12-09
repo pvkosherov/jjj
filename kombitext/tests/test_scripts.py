@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""kombitext.sh autostart (the start_screen.sh line) and boot.sh (the watcher), on the host with bash as the head unit's ksh/sh."""
+import os, subprocess, tempfile, time, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SS_TEXT = "#!/bin/ksh\n# factory start_screen.sh\nCPM_BOOT=/x/boot.sh; [ -f $CPM_BOOT ] && /bin/ksh $CPM_BOOT   # CarPlayMenu boot hook\nwaitfor /dev/screen\necho done\n"
+
+
+class Box:
+    def __init__(self):
+        self.t = tempfile.TemporaryDirectory()
+        r = self.t.name
+        self.d = os.path.join(r, "kombitext")      # /var/... and /fs/sda1/... are the same folder
+        self.shm = os.path.join(r, "shm")
+        self.bin = os.path.join(r, "bin")
+        for p in (self.d, self.shm, self.bin):
+            os.makedirs(p)
+        self.ss = os.path.join(self.bin, "start_screen.sh")
+        with open(self.ss, "w") as f:
+            f.write(SS_TEXT)
+        for n in ("kombitext.sh", "boot.sh"):
+            with open(os.path.join(ROOT, n)) as a, open(os.path.join(self.d, n), "w") as b:
+                b.write(a.read())
+        open(os.path.join(self.d, "libkombitext.so"), "w").close()
+        self.env = dict(os.environ, KT_TEST_D=self.d, KT_TEST_DD=self.d, KT_TEST_SHM=self.shm, KT_TEST_SS=self.ss,
+                        KT_TEST_KSH="bash", KT_TEST_SH="bash", KT_TEST_EVERY="1", KT_BOOT_DELAY="0")
+
+    def run(self, *args, script=None):
+        return subprocess.run(["bash", script or os.path.join(self.d, "kombitext.sh"), *args], env=self.env,
+                              capture_output=True, text=True, timeout=30)
+
+    def ss_text(self):
+        with open(self.ss) as f:
+            return f.read()
+
+
+class Hook(unittest.TestCase):
+    def setUp(self):
+        self.b = Box()
+
+    def tearDown(self):
+        open(os.path.join(self.b.shm, "stop-all"), "w").close()
+        try:
+            os.remove(os.path.join(self.b.d, "autostart"))
+        except FileNotFoundError:
+            pass
+        time.sleep(1.5)
+        self.b.t.cleanup()
+
+    def test_on_adds_one_line_after_shebang_and_off_restores(self):
+        r = self.b.run("autostart", "on", "coolant,volt")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lines = self.b.ss_text().split("\n")
+        self.assertEqual(lines[0], "#!/bin/ksh")
+        self.assertIn("kombitext boot hook", lines[1])
+        self.assertIn(os.path.join(self.b.d, "boot.sh"), lines[1])
+        self.assertTrue(lines[1].split("#")[0].rstrip().endswith("&"))   # background: boot never waits
+        self.assertEqual("\n".join(lines[:1] + lines[2:]), SS_TEXT)
+        with open(os.path.join(self.b.d, "backup", "start_screen.sh.orig")) as f:
+            self.assertEqual(f.read(), SS_TEXT)
+        with open(os.path.join(self.b.d, "autostart")) as f:
+            self.assertEqual(f.read().strip(), "coolant,volt")
+        # twice: still one line
+        self.b.run("autostart", "on")
+        self.assertEqual(self.b.ss_text().count("kombitext boot hook"), 1)
+        self.assertIn("ВКЛЮЧЕН", self.b.run("autostart").stdout)
+        r = self.b.run("autostart", "off")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.b.ss_text(), SS_TEXT)
+        self.assertFalse(os.path.exists(os.path.join(self.b.d, "autostart")))
+        self.assertIn("изключен", self.b.run("autostart").stdout)
+
+    def test_refuses_without_shebang(self):
+        with open(self.b.ss, "w") as f:
+            f.write("echo no shebang\n")
+        r = self.b.run("autostart", "on")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.b.ss_text(), "echo no shebang\n")
+        self.assertFalse(os.path.exists(os.path.join(self.b.d, "autostart")))
+
+    def test_hook_line_runs_boot_in_background(self):
+        self.b.run("autostart", "on")
+        line = self.b.ss_text().split("\n")[1]
+        # the line with a boot.sh that would block: the script must go on at once
+        with open(os.path.join(self.b.d, "boot.sh"), "w") as f:
+            f.write("sleep 5\n")
+        t = time.time()
+        subprocess.run(["bash", "-c", line.replace("/bin/ksh", "bash")], timeout=10)
+        self.assertLess(time.time() - t, 2)
+
+    def test_uninstall_removes_line(self):
+        self.b.run("autostart", "on")
+        r = self.b.run("uninstall")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.b.ss_text(), SS_TEXT)
+        self.assertFalse(os.path.exists(self.b.d))
+
+
+class Running(unittest.TestCase):
+    def test_dead_engine_is_not_running(self):
+        b = Box()
+        try:
+            open(os.path.join(b.shm, "kombitext.engine"), "w").close()
+            with open(os.path.join(b.shm, "kombitext.pid"), "w") as f:
+                f.write("999999\n")                                    # no such process
+            self.assertNotEqual(b.run("running").returncode, 0)
+            self.assertFalse(os.path.exists(os.path.join(b.shm, "kombitext.engine")))
+            open(os.path.join(b.shm, "kombitext.engine"), "w").close()
+            with open(os.path.join(b.shm, "kombitext.pid"), "w") as f:
+                f.write("%d\n" % os.getpid())                          # alive, nothing logged
+            self.assertEqual(b.run("running").returncode, 0)
+        finally:
+            b.t.cleanup()
+
+
+class Watcher(unittest.TestCase):
+    """boot.sh with a stand-in kombitext.sh that logs its commands; 'running' is true while the run flag exists."""
+
+    def setUp(self):
+        self.b = Box()
+        with open(os.path.join(self.b.d, "kombitext.sh"), "w") as f:
+            f.write('echo "$*" >> "$KT_TEST_SHM/calls"\n'
+                    'case "$1" in\n'
+                    '  running) [ -f "$KT_TEST_SHM/run" ] ;;\n'
+                    '  engine) if [ -f "$KT_TEST_SHM/gw-ok" ]; then echo 1 > "$KT_TEST_SHM/run"; echo "шлюз ok"; '
+                    'else echo "kombitext: няма връзка с диагностичния шлюз"; fi ;;\n'
+                    'esac\n')
+
+    def tearDown(self):
+        for n in ("autostart",):
+            try:
+                os.remove(os.path.join(self.b.d, n))
+            except FileNotFoundError:
+                pass
+        time.sleep(1.5)
+        self.b.t.cleanup()
+
+    def calls(self):
+        try:
+            with open(os.path.join(self.b.shm, "calls")) as f:
+                return [l for l in f.read().split("\n") if l.startswith("engine")]
+        except FileNotFoundError:
+            return []
+
+    def test_nothing_without_flag(self):
+        r = subprocess.run(["bash", os.path.join(self.b.d, "boot.sh")], env=self.b.env, timeout=10)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_retries_until_gateway_then_restarts_after_stop(self):
+        with open(os.path.join(self.b.d, "autostart"), "w") as f:
+            f.write("coolant,intake\n")
+        p = subprocess.Popen(["bash", os.path.join(self.b.d, "boot.sh")], env=self.b.env)
+        time.sleep(2.5)
+        self.assertGreaterEqual(len(self.calls()), 2)          # no gateway: tried again
+        self.assertEqual(self.calls()[0], "engine coolant,intake")
+        open(os.path.join(self.b.shm, "gw-ok"), "w").close()
+        time.sleep(2)
+        n = len(self.calls())
+        time.sleep(2)
+        self.assertEqual(len(self.calls()), n)                  # running: left alone
+        # a second watcher leaves at once
+        r = subprocess.run(["bash", os.path.join(self.b.d, "boot.sh")], env=self.b.env, timeout=5)
+        self.assertEqual(r.returncode, 0)
+        # stopped by the user (pause): not restarted
+        open(os.path.join(self.b.shm, "kombitext.paused"), "w").close()
+        os.remove(os.path.join(self.b.shm, "run"))
+        time.sleep(2.5)
+        self.assertEqual(len(self.calls()), n)
+        # the engine died on its own (e.g. sleep): restarted
+        os.remove(os.path.join(self.b.shm, "kombitext.paused"))
+        time.sleep(2.5)
+        self.assertGreater(len(self.calls()), n)
+        with open(os.path.join(self.b.shm, "kombitext.boot.log")) as f:
+            log = f.read()
+        self.assertIn("не тръгна (опит 1): kombitext: няма връзка", log)
+        self.assertIn("пуснат", log)
+        os.remove(os.path.join(self.b.d, "autostart"))
+        p.wait(timeout=5)
+        self.assertFalse(os.path.exists(os.path.join(self.b.shm, "kombitext.boot.pid")))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
