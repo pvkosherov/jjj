@@ -57,7 +57,7 @@ write_file() {    # write_file ТЕКСТ [ЧИСЛО]
 is_running() {    # флагът е там и логът не казва, че е спряло (без grep \|: QNX grep не го поддържа)
     [ -f "$FILE" ] || [ -f "$RUN" ] || return 1
     case "$(cat "$LOG" 2>/dev/null)" in
-        *край*|*"НЕ успя"*|*няма*|*отказ*) rm -f "$FILE" "$RUN"; return 1 ;;
+        *край*|*"НЕ успя"*|*"няма връзка"*|*"не прие"*|*"KT_"*) rm -f "$FILE" "$RUN"; return 1 ;;
     esac
     return 0
 }
