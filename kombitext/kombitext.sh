@@ -86,7 +86,8 @@ ss_put() {    # ss_put НОВ: слага НОВ на мястото на $SS
     tmp=${SS%/*}/.start_screen.sh.kombitext
     if ! cp "$1" "$tmp" 2> /dev/null; then
         rm -f "$tmp" 2> /dev/null
-        mp=$(df -P "$SS" 2> /dev/null | awk 'NR == 2 {print $6}')
+        mp=
+        df -P "$SS" 2> /dev/null | { read -r h; read -r a b c d e mp; echo "$mp"; } > "$D/backup/mp" && read -r mp < "$D/backup/mp"   # без awk: на hu-omap го няма
         case "$mp" in /*) ;; *) mp=/fs/sda0 ;; esac
         echo "Отварям $mp за запис (mount -o remount rw, както CarPlay Advanced)"
         mount -o remount rw "$mp" || { echo "Не мога да отворя $mp за запис: $SS не е променен"; return 1; }
