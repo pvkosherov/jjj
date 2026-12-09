@@ -9,12 +9,16 @@
 #     set "ТЕКСТ" [число]              сменя текста, докато работи start
 #     stop                             спира start и маха текста
 #     demo                             няколко съобщения едно след друго (~25 s)
+#     engine [oil,coolant]             данни от двигателя на живо (по ред), докато не дадеш stop
+#                                      показатели: oil, coolant, intake, volt, boost
+#     obd 05                           една OBD заявка 01 05 към двигателя: суров отговор (за проверка)
 #     clear                            маха каквото е останало в километража
 #     log                              последните съобщения на start
 #     uninstall                        спира и изтрива всичко
 D=/var/opt/hmi/data/rw/kombitext
 LIB=$D/libkombitext.so
 FILE=/dev/shmem/kombitext.txt
+RUN=/dev/shmem/kombitext.engine
 LOG=/dev/shmem/kombitext.log
 
 if [ "$1" = install ]; then
@@ -51,7 +55,7 @@ write_file() {    # write_file ТЕКСТ [ЧИСЛО]
     printf '%s\n%s\n' "$1" "${2:-0}" > "$FILE"
 }
 is_running() {
-    [ -f "$FILE" ] && [ -f "$LOG" ] && ! grep -q 'край\|НЕ успя\|няма' "$LOG" 2>/dev/null
+    { [ -f "$FILE" ] || [ -f "$RUN" ]; } && [ -f "$LOG" ] && ! grep -q 'край\|НЕ успя\|няма' "$LOG" 2>/dev/null
 }
 
 case "$1" in
@@ -70,8 +74,16 @@ case "$1" in
         [ -n "$2" ] || { echo 'Употреба: set "ТЕКСТ" [число]'; exit 1; }
         [ -f "$FILE" ] || { echo "Не работи: първо start"; exit 1; }
         write_file "$2" "$3" ;;
+    engine)
+        if is_running; then echo "Вече работи; спри със stop"; exit 1; fi
+        echo 1 > "$RUN"
+        ( trap '' HUP; KT_MODE=engine KT_FILE=$RUN KT_ITEMS="${2:-oil,coolant}" LD_PRELOAD=$LIB /bin/cat < /dev/null > "$LOG" 2>&1 & )
+        sleep 4
+        cat "$LOG" ;;
+    obd)
+        KT_MODE=obd KT_PID="${2:-05}" LD_PRELOAD=$LIB /bin/cat ;;
     stop)
-        rm -f "$FILE"
+        rm -f "$FILE" "$RUN"
         sleep 3
         cat "$LOG" 2>/dev/null ;;
     demo)
@@ -81,15 +93,15 @@ case "$1" in
         sleep 5; write_file "kombitext работи" 4
         sleep 5; sh "$D/kombitext.sh" stop ;;
     clear)
-        rm -f "$FILE"
+        rm -f "$FILE" "$RUN"
         sleep 2
         KT_MODE=clear LD_PRELOAD=$LIB /bin/cat ;;
     log)
         cat "$LOG" 2>/dev/null || echo "Няма лог" ;;
     uninstall)
-        rm -f "$FILE"; sleep 3
+        rm -f "$FILE" "$RUN"; sleep 3
         rm -rf "$D" "$LOG"
         echo "Изтрито" ;;
     *)
-        sed -n '2,16p' "$0" ;;
+        sed -n '2,19p' "$0" ;;
 esac

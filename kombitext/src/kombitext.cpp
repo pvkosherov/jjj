@@ -160,6 +160,8 @@ void toMan(const Msg &m, kombi::Man &k) {
   cpy(k.dist, sizeof k.dist, m.dist, 0xffff);
 }
 
+#include "engine.h"
+
 int run() {
   kombi::g_log = logLine;
   const char *mode = getenv("KT_MODE");
@@ -188,12 +190,17 @@ int run() {
     }
     return ok ? 0 : 1;
   }
+  if (eq(mode, "obd"))
+    return runObd();
+  const char *marker = getenv("KT_MARKER");  // тестове
+  marker = marker && *marker ? marker : RG_KOMBI_MARKER;
+  if (eq(mode, "engine"))
+    return runEngine(o, marker);
   if (!eq(mode, "show")) {
-    out("kombitext: непознат KT_MODE (show, clear, probe)\n");
+    out("kombitext: непознат KT_MODE (show, engine, obd, clear, probe)\n");
     return 2;
   }
-  const char *marker = getenv("KT_MARKER");  // тестове
-  if (exists(marker && *marker ? marker : RG_KOMBI_MARKER) && !eq(getenv("KT_FORCE") ? getenv("KT_FORCE") : "", "1")) {
+  if (exists(marker) && !eq(getenv("KT_FORCE") ? getenv("KT_FORCE") : "", "1")) {
     out("kombitext: CarPlay в момента показва маршрут в километража; спри маршрута (или KT_FORCE=1)\n");
     return 3;
   }

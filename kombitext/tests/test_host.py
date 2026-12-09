@@ -1,6 +1,9 @@
 """kombitext срещу симулиран километраж (FakeKombi от st1ng/nbtevo-carplay-advanced/tests/test_kombi.py).
 Пуска се от build.sh след компилацията: python3 tests/test_host.py <upstream checkout>"""
 import importlib.util
+import socket
+import struct
+import threading
 import os
 import subprocess
 import sys
@@ -20,6 +23,64 @@ def utf16_at_bom(b):
     i = b.index(b'\xfe\xff', 18)
     n = b[i - 1]
     return b[i + 2:i + n - 2].decode('utf-16-be'), i + n
+
+
+class FakeGateway(object):
+    """HSFZ gateway on 127.0.0.1: acknowledges each request (ctrl 2), sometimes an alive check / 7F 78 pending first,
+    then answers OBD 01 <pid> from self.pids (else 7F 01 12)."""
+    def __init__(self, pids):
+        self.pids, self.requests, self.alive_answers = pids, [], 0
+        self.srv = socket.socket()
+        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.srv.bind(('127.0.0.1', 0))
+        self.srv.listen(4)
+        self.port = self.srv.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.client, args=(c,), daemon=True).start()
+
+    @staticmethod
+    def frame(ctrl, body):
+        return struct.pack('>IH', len(body), ctrl) + body
+
+    def client(self, c):
+        n = 0
+        try:
+            while True:
+                h = tk.FakeKombi.recvn(c, 6)
+                ln, ctrl = struct.unpack('>IH', h)
+                body = tk.FakeKombi.recvn(c, ln)
+                if ctrl == 0x13:
+                    self.alive_answers += 1
+                    continue
+                assert ctrl == 1 and body[0] == 0xF4 and body[1] == 0x12, (ctrl, body)
+                uds = body[2:]
+                self.requests.append(bytes(uds))
+                n += 1
+                c.sendall(self.frame(2, body[:2] + uds))          # acknowledgement
+                if n == 1:
+                    c.sendall(self.frame(0x12, b'\x00\xf4'))      # alive check
+                    c.sendall(self.frame(1, bytes([0x12, 0xF4, 0x7F, uds[0], 0x78])))
+                pid = uds[1]
+                if uds[0] == 1 and pid in self.pids:
+                    c.sendall(self.frame(1, bytes([0x12, 0xF4, 0x41, pid]) + bytes(self.pids[pid])))
+                else:
+                    c.sendall(self.frame(1, bytes([0x12, 0xF4, 0x7F, uds[0], 0x12])))
+        except (EOFError, OSError, AssertionError):
+            c.close()
+
+    def close(self):
+        try:
+            self.srv.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.srv.close()
 
 
 class KombiTextTest(unittest.TestCase):
@@ -118,6 +179,83 @@ class KombiTextTest(unittest.TestCase):
         self.k.reject = {0x2, 0x3, 0x4, 0x9, 0xA, 0xB, 0xC, 0xE, 0x10}
         p = subprocess.run([str(self.exe)], env=self.env(KT_TEXT='x', KT_SECONDS=1), capture_output=True, text=True, timeout=20)
         self.assertEqual(p.returncode, 5, p.stdout)
+
+    def gw(self, pids):
+        g = FakeGateway(pids)
+        self.addCleanup(g.close)
+        return g
+
+    def test_obd_one_request(self):
+        g = self.gw({0x05: [122]})
+        p = subprocess.run([str(self.exe)], env=self.env(KT_MODE='obd', KT_PID='05', KT_GW='127.0.0.1', KT_GW_PORT=g.port),
+                           capture_output=True, text=True, timeout=10)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('01 05 -> 41 .. 7A', p.stdout)
+        self.assertEqual(g.requests, [b'\x01\x05'])
+        self.assertEqual(g.alive_answers, 1)
+        p = subprocess.run([str(self.exe)], env=self.env(KT_MODE='obd', KT_PID='5C', KT_GW='127.0.0.1', KT_GW_PORT=g.port),
+                           capture_output=True, text=True, timeout=10)
+        self.assertEqual(p.returncode, 7)
+        self.assertIn('код 12', p.stdout)
+
+    def test_discovery(self):
+        g = self.gw({0x05: [100]})
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        u.bind(('127.0.0.1', 0))
+        self.addCleanup(u.close)
+        def answer():
+            data, addr = u.recvfrom(64)
+            if data == b'\x00\x00\x00\x00\x00\x11':
+                u.sendto(b'\x00\x00\x00\x20\x00\x11DIAGADR10BMWMAC0011223344', addr)
+        threading.Thread(target=answer, daemon=True).start()
+        e = self.env(KT_MODE='obd', KT_PID='05', KT_GW_PORT=g.port, KT_DISCOVER_ADDR='127.0.0.1:%d' % u.getsockname()[1])
+        p = subprocess.run([str(self.exe)], env=e, capture_output=True, text=True, timeout=20)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('шлюз 127.0.0.1', p.stdout)
+
+    def test_engine_rotates_oil_and_coolant(self):
+        g = self.gw({0x5C: [127], 0x05: [122]})   # масло 87 °C, антифриз 82 °C
+        flag = Path(self.tmp.name) / 'engine.run'
+        flag.write_text('1')
+        e = self.env(KT_MODE='engine', KT_FILE=flag, KT_GW='127.0.0.1', KT_GW_PORT=g.port, KT_ROTATE_MS=600, KT_POLL_MS=200)
+        proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
+        time.sleep(2.2)
+        reqs = self.k.take()
+        texts = self.texts(reqs)
+        self.assertIn('Масло 87°C', texts)
+        self.assertIn('Антифриз 82°C', texts)
+        self.assertIn(('87', 3), self.dists(reqs))
+        g.pids.pop(0x5C)                           # маслото спира да отговаря
+        time.sleep(2.6)
+        self.assertIn('Масло --', self.texts(self.k.take()))
+        flag.unlink()
+        out, _ = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertIn('изчистено', out)
+        self.assertIn('Масло: няма отговор', out)
+        self.assertTrue(all(r in (b'\x01\x5c', b'\x01\x05') for r in g.requests), g.requests)  # само четене
+
+    def test_engine_yields_to_carplay(self):
+        g = self.gw({0x5C: [127], 0x05: [122]})
+        flag, marker = Path(self.tmp.name) / 'e2.run', Path(self.tmp.name) / 'cp2.shown'
+        flag.write_text('1')
+        e = self.env(KT_MODE='engine', KT_FILE=flag, KT_MARKER=marker, KT_GW='127.0.0.1', KT_GW_PORT=g.port,
+                     KT_ROTATE_MS=400, KT_POLL_MS=200)
+        proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
+        time.sleep(1.0)
+        self.assertTrue(self.texts(self.k.take()))
+        marker.write_text('1\n')
+        time.sleep(0.6)
+        self.k.take()
+        time.sleep(1.2)
+        self.assertEqual(self.k.take(), [])        # докато CarPlay води: нищо
+        marker.unlink()
+        time.sleep(1.0)
+        self.assertTrue(self.texts(self.k.take()))  # после: пак
+        flag.unlink()
+        out, _ = proc.communicate(timeout=20)
+        self.assertIn('изчаквам', out)
+        self.assertIn('продължавам', out)
 
 
 if __name__ == '__main__':
