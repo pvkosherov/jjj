@@ -235,6 +235,31 @@ class KombiTextTest(unittest.TestCase):
         self.assertIn('Масло: няма отговор', out)
         self.assertTrue(all(r in (b'\x01\x5c', b'\x01\x05') for r in g.requests), g.requests)  # само четене
 
+    def test_engine_redraws_after_car_sleep(self):
+        g = self.gw({0x05: [122]})
+        flag = Path(self.tmp.name) / 'e3.run'
+        flag.write_text('1')
+        e = self.env(KT_MODE='engine', KT_FILE=flag, KT_ITEMS='coolant,intake', KT_GW='127.0.0.1', KT_GW_PORT=g.port,
+                     KT_ROTATE_MS=400, KT_POLL_MS=200)
+        proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
+        time.sleep(1.5)
+        first = self.k.take()
+        graph = sorted(set(r['method'] for r in first))
+        self.assertGreater(len(first), 4, graph)                  # the whole route graph
+        saved = g.pids.pop(0x05)                                   # the car sleeps: nothing answers
+        time.sleep(2.6)
+        asleep = self.k.take()
+        self.assertIn('Антифриз --', self.texts(asleep))
+        self.assertLess(len([r for r in asleep if r['method'] == 0x2]), 1)   # only in-place updates while asleep
+        g.pids[0x05] = saved                                       # it wakes up
+        time.sleep(2.6)
+        woke = self.k.take()
+        flag.unlink()
+        out, _ = proc.communicate(timeout=20)
+        self.assertIn('наново', out)
+        self.assertGreaterEqual(len([r for r in woke if r['method'] == 0x2]), 1, [r['method'] for r in woke])
+        self.assertIn('Антифриз 82°C', self.texts(woke))
+
     def test_engine_yields_to_carplay(self):
         g = self.gw({0x5C: [127], 0x05: [122]})
         flag, marker = Path(self.tmp.name) / 'e2.run', Path(self.tmp.name) / 'cp2.shown'

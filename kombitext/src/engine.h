@@ -423,7 +423,7 @@ int runEngine(kombi::Output &o, const char *marker) {
   bool forced = force && eq(force, "1");
 
   u32 now = 1000, cur = 0, sinceRotate = 0, sinceRead = (u32)rotateMs;  // read at once
-  bool yielding = false;
+  bool yielding = false, hadData = false;
   static kombi::Man km;
   Msg m;
   fromEnv(m);
@@ -431,6 +431,9 @@ int runEngine(kombi::Output &o, const char *marker) {
   int rc = 0;
   while (exists(flag)) {
     if (sinceRead >= 2000 || sinceRead >= (u32)rotateMs) {  // every reading every 2 s at most
+      bool anyBefore = false, anyNow = false;
+      for (u32 i = 0; i < ni; i++)
+        anyBefore = anyBefore || items[i].ok;
       for (u32 i = 0; i < ni; i++) {
         bool was = items[i].ok;
         items[i].ok = readItem(g, items[i]);
@@ -440,6 +443,17 @@ int runEngine(kombi::Output &o, const char *marker) {
           out(items[i].ok ? ": има данни\n" : ": няма отговор\n");
         }
       }
+      for (u32 i = 0; i < ni; i++)
+        anyNow = anyNow || items[i].ok;
+      // Колата е спала (нито един показател не отговаря) и се събуди: километражът се е рестартирал и е забравил нашия
+      // маршрут, а обновяванията „на място“ пак получават E_OK. Затова тогава маршрутът се праща цял отначало.
+      if (anyNow && !anyBefore && hadData) {
+        out("kombitext: данните пак идват: пращам всичко на километража наново\n");
+        if (!yielding)
+          o.reset();
+        lastText[0] = 0;
+      }
+      hadData = hadData || anyNow;
       sinceRead = 0;
     }
     if (sinceRotate >= (u32)rotateMs) {
