@@ -54,8 +54,12 @@ esac
 write_file() {    # write_file ТЕКСТ [ЧИСЛО]
     printf '%s\n%s\n' "$1" "${2:-0}" > "$FILE"
 }
-is_running() {
-    { [ -f "$FILE" ] || [ -f "$RUN" ]; } && [ -f "$LOG" ] && ! grep -q 'край\|НЕ успя\|няма' "$LOG" 2>/dev/null
+is_running() {    # флагът е там и логът не казва, че е спряло (без grep \|: QNX grep не го поддържа)
+    [ -f "$FILE" ] || [ -f "$RUN" ] || return 1
+    case "$(cat "$LOG" 2>/dev/null)" in
+        *край*|*"НЕ успя"*|*няма*|*отказ*) rm -f "$FILE" "$RUN"; return 1 ;;
+    esac
+    return 0
 }
 
 case "$1" in
