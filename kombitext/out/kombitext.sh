@@ -157,6 +157,13 @@ menu_on() {    # menu_on КЪДЕ (KombiMenu.xml = Навигация, KombiMenu
     mv "$PLUG.new" "$PLUG" || return 1
     rm -rf "$D/menu-old"
     ls -l "$PLUG"
+    # командите от менюто ги изпълнява пазачът boot.sh (HMI-то не може да пуска kombitext.sh): редът в start_screen.sh и пазачът сега
+    echo 1 > "$D/menu"
+    hook_on || return 1
+    watcher
+}
+watcher() {    # пазачът и сега (ако вече върви, новият излиза сам); stop от преди се зачита
+    ( trap '' HUP; KT_BOOT_DELAY=0 KT_BOOT_KEEP_PAUSE=1 ${KT_TEST_KSH:-/bin/ksh} "$D/boot.sh" < /dev/null > /dev/null 2>&1 & )
 }
 menu_old() {    # до 10.12: менюто се казваше KombiText (същото име като libkombitext.so в Windows: двата файла се презаписваха)
     O=${PLUG%/*}/KombiText
@@ -166,6 +173,8 @@ menu_old() {    # до 10.12: менюто се казваше KombiText (същ
 }
 menu_off() {
     menu_old
+    rm -f "$D/menu" "$D/kombitext.cmd"
+    [ -f "$D/autostart" ] || hook_off
     [ -d "$PLUG" ] || { echo "Менюто не е инсталирано"; return 0; }
     rm -rf "$D/menu-off"
     mv "$PLUG" "$D/menu-off" && echo "Менюто е махнато от Plugins (копие: $D/menu-off)"
@@ -183,9 +192,10 @@ case "$1" in
             vehicle) menu_on KombiMenu-vehicle.xml || exit 1; W="Моят автомобил" ;;
             off) menu_off || exit 1; W= ;;
             *) [ -d "$PLUG" ] && echo "Менюто е инсталирано: $PLUG" || echo "Менюто не е инсталирано"
-               cat "$SHM/kombitext.menu.log" 2> /dev/null; exit 0 ;;
+               cat "$SHM/kombitext.menu.log" 2> /dev/null
+               echo "--- пазачът:"; cat "$BLOG" 2> /dev/null; exit 0 ;;
         esac
-        [ -n "$W" ] && echo "Менюто \"Километраж\" е в Plugins ($W)."
+        [ -n "$W" ] && echo "Менюто \"Километраж\" е в Plugins ($W)." && echo "Отметките ги прилага пазачът до 2 s."
         echo "Важи след рестарт на мултимедията: задръж копчето за звука, докато екранът угасне и тръгне отново." ;;
     running)
         is_running ;;
@@ -196,13 +206,12 @@ case "$1" in
                 echo "$items" > "$D/autostart" || exit 1
                 hook_on || { rm -f "$D/autostart"; exit 1; }
                 echo "Автоматичен старт: engine $items при всяко пускане на мултимедията. Изключване: autostart off"
-                # пазачът и сега (ако вече върви, новият излиза сам); stop от преди се зачита
-                ( trap '' HUP; KT_BOOT_DELAY=0 KT_BOOT_KEEP_PAUSE=1 ${KT_TEST_KSH:-/bin/ksh} "$D/boot.sh" < /dev/null > /dev/null 2>&1 & )
+                watcher
                 sleep 3
                 cat "$BLOG" 2> /dev/null ;;
             off)
                 rm -f "$D/autostart"
-                hook_off || exit 1
+                if [ -f "$D/menu" ]; then echo "(редът в $SS остава заради менюто)"; else hook_off || exit 1; fi
                 echo "Автоматичният старт е изключен (engine, ако работи, спира със stop)." ;;
             '')
                 if [ -f "$D/autostart" ] && grep -q "$MARK" "$SS" 2> /dev/null; then

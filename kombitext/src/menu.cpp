@@ -3,7 +3,7 @@
 // Required Notice: CarPlay Advanced by st1ng (https://github.com/st1ng/nbtevo-carplay-advanced)
 //
 // libKombiMenu.so — менюто "Километраж" в iDrive (HMI плъгин), за да се пуска и спира kombitext без лаптоп.
-// Плъгинът само пише файлове и пуска kombitext.sh (spawn P_NOWAITO, HMI-то не чака нищо); работата върши kombitext.sh.
+// Плъгинът само пише файлове: командите отиват в kombitext.cmd, а пазачът boot.sh ги пуска (kombitext.sh menu on го включва).
 //
 // Връзката с HMI-то (bmw::PluginApp, копие на vtable-а със сменен onInit, pluginAppInfo) е по CarPlay Advanced src/cpm.cpp
 // (ABI-то е картографирано от NBT-AAD). Описанието на менюто е в plugin/KombiMenu.xml, текстовете в plugin/texts.py.
@@ -32,7 +32,6 @@ long read(int, void *, unsigned long);
 long write(int, const void *, unsigned long);
 int close(int);
 int unlink(const char *);
-int spawnl(int, const char *, const char *, ...);
 char *getenv(const char *);
 }
 #define O_RDONLY 0
@@ -210,37 +209,27 @@ void logLine(const char *a, const char *b = "") {
   close(fd);
 }
 
-// kombitext.sh <команда> [аргумент], без чакане (P_NOWAITO: и без зомби)
+// kombitext.sh <команда> [аргумент]: ред в kombitext.cmd, който пазачът (boot.sh) изпълнява до 2 s.
+// Не се пуска оттук: spawn от процеса на HMI-то не върши работа в колата (отметките се прилагаха чак след рестарт).
 void runScript(const char *cmd, const char *arg = 0, const char *arg2 = 0) {
-  char sh[128];
-  path(sh, sizeof sh, "kombitext.sh");
-  if (!exists(sh)) {
-    logLine("няма ", sh);
+  char p[128], line[256], t[256];
+  join(line, sizeof line, cmd, arg ? " " : "", arg ? arg : "");
+  if (arg2) {
+    join(t, sizeof t, line, " ", arg2);
+    join(line, sizeof line, t, "");
+  }
+  path(p, sizeof p, "kombitext.cmd");
+  int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0644);
+  if (fd < 0) {
+    logLine("не мога да пиша ", p);
     return;
   }
-#ifdef KT_MENU_HOST
-  if (const char *rec = getenv("KT_MENU_CALLS")) {  // тестовете: записва командата вместо да я пуска
-    char line[256];
-    join(line, sizeof line, cmd, arg ? " " : "", arg ? arg : "");
-    if (arg2) {
-      char l2[256];
-      join(l2, sizeof l2, line, " ", arg2);
-      join(line, sizeof line, l2, "");
-    }
-    int fd = open(rec, O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (fd >= 0) {
-      write(fd, line, len(line));
-      write(fd, "\n", 1);
-      close(fd);
-    }
-    return;
-  }
-#else
-  if (spawnl(3 /* P_NOWAITO */, "/bin/sh", "sh", sh, cmd, arg, arg2, (char *)0) == -1)
-    logLine("не можах да пусна kombitext.sh ", cmd);
-  else
-    logLine("kombitext.sh ", cmd);
-#endif
+  unsigned n = len(line);
+  line[n] = '\n';
+  bool ok = write(fd, line, n + 1) == (long)(n + 1);
+  close(fd);
+  line[n] = 0;
+  logLine(ok ? "команда: " : "не можах да запиша: ", line);
 }
 
 // ---- the menu ------------------------------------------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The KombiMenu menu plugin (src/menu.cpp) on the host: a stand-in PluginApp records handlers and models; kombitext.sh calls
-are written to a file instead of run. Also checks that plugin/make_menu.py's XML and the handlers agree."""
+are lines in kombitext.cmd (boot.sh runs them). Also checks that plugin/make_menu.py's XML and the handlers agree."""
 import os, re, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -18,8 +18,8 @@ class Menu(unittest.TestCase):
         os.makedirs(self.d)
         os.makedirs(self.shm)
         open(os.path.join(self.d, 'kombitext.sh'), 'w').close()
-        self.calls = os.path.join(self.t.name, 'calls')
-        self.env = dict(os.environ, KT_MENU_D=self.d, KT_MENU_SHM=self.shm, KT_MENU_CALLS=self.calls)
+        self.calls = os.path.join(self.d, 'kombitext.cmd')
+        self.env = dict(os.environ, KT_MENU_D=self.d, KT_MENU_SHM=self.shm)
 
     def tearDown(self):
         self.t.cleanup()

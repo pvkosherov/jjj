@@ -24,7 +24,7 @@ class Box:
                 b.write(a.read())
         open(os.path.join(self.d, "libkombitext.so"), "w").close()
         self.env = dict(os.environ, KT_TEST_D=self.d, KT_TEST_DD=self.d, KT_TEST_SHM=self.shm, KT_TEST_SS=self.ss,
-                        KT_TEST_KSH="bash", KT_TEST_SH="bash", KT_TEST_EVERY="1", KT_BOOT_DELAY="0")
+                        KT_TEST_KSH="bash", KT_TEST_SH="bash", KT_TEST_EVERY="1", KT_TEST_TICK="1", KT_BOOT_DELAY="0")
 
     def run(self, *args, script=None):
         return subprocess.run(["bash", script or os.path.join(self.d, "kombitext.sh"), *args], env=self.env,
@@ -110,12 +110,18 @@ class MenuInstall(unittest.TestCase):
             xml = os.path.join(plug, "KombiMenu", "KombiMenu.xml")
             self.assertEqual(b.run("menu", "on").returncode, 0)
             self.assertIn("Navigation", open(xml).read())
+            self.assertIn("kombitext boot hook", b.ss_text())               # the watcher runs the menu's commands
+            self.assertTrue(os.path.exists(os.path.join(b.d, "menu")))
+            self.assertEqual(b.run("autostart", "off").returncode, 0)        # the line stays for the menu
+            self.assertIn("kombitext boot hook", b.ss_text())
             self.assertEqual(b.run("menu", "vehicle").returncode, 0)
             self.assertIn("VehicleInformation", open(xml).read())
             self.assertEqual(sorted(os.listdir(os.path.join(plug, "KombiMenu"))),
                              ["KombiMenu.manifest", "KombiMenu.xml", "KombiMenu_ALL_Texts.zip", "libKombiMenu.so"])
             self.assertEqual(b.run("menu", "off").returncode, 0)
             self.assertFalse(os.path.exists(os.path.join(plug, "KombiMenu")))
+            self.assertNotIn("kombitext boot hook", b.ss_text())            # no autostart, no menu: line gone
+            time.sleep(1.5)                                                  # the watcher leaves
             os.remove(os.path.join(b.d, "libKombiMenu.so"))
             self.assertNotEqual(b.run("menu", "on").returncode, 0)          # a file missing: nothing installed
             self.assertFalse(os.path.exists(os.path.join(plug, "KombiMenu")))
@@ -154,13 +160,20 @@ class Watcher(unittest.TestCase):
                     'esac\n')
 
     def tearDown(self):
-        for n in ("autostart",):
+        for n in ("autostart", "menu"):
             try:
                 os.remove(os.path.join(self.b.d, n))
             except FileNotFoundError:
                 pass
         time.sleep(1.5)
         self.b.t.cleanup()
+
+    def all_calls(self):
+        try:
+            with open(os.path.join(self.b.shm, "calls")) as f:
+                return [l for l in f.read().split("\n") if l and l != "running"]
+        except FileNotFoundError:
+            return []
 
     def calls(self):
         try:
@@ -205,6 +218,24 @@ class Watcher(unittest.TestCase):
         os.remove(os.path.join(self.b.d, "autostart"))
         p.wait(timeout=5)
         self.assertFalse(os.path.exists(os.path.join(self.b.shm, "kombitext.boot.pid")))
+
+    def test_menu_commands(self):
+        open(os.path.join(self.b.d, "menu"), "w").close()                # menu only, no autostart
+        p = subprocess.Popen(["bash", os.path.join(self.b.d, "boot.sh")], env=self.b.env)
+        time.sleep(1.5)
+        self.assertEqual(self.all_calls(), [])                           # nothing started on its own
+        with open(os.path.join(self.b.d, "kombitext.cmd"), "a") as f:
+            f.write("engine coolant,volt\nstop\nfoo bar\nengine x;reboot\nautostart on coolant\n")
+        time.sleep(2.5)
+        self.assertEqual(self.all_calls(), ["engine coolant,volt", "stop", "autostart on coolant"])
+        self.assertFalse(os.path.exists(os.path.join(self.b.d, "kombitext.cmd")))
+        os.remove(os.path.join(self.b.d, "menu"))
+        p.wait(timeout=5)
+        with open(os.path.join(self.b.shm, "kombitext.boot.log")) as f:
+            log = f.read()
+        self.assertIn("менюто: engine coolant,volt", log)
+        self.assertIn("непозната команда: foo", log)
+        self.assertIn("странна команда", log)
 
 
 if __name__ == "__main__":
