@@ -1,0 +1,3 @@
+Host test stand-ins from ID6 Apps (https://github.com/inotbarnacle/ID6_apps_prerelease, source/native),
+Taken at commit 9ded3910ca77d628ebe381e95cbb7adb0c78738d (2026-11-27).
+unchanged, MIT License (LICENSE here): tests/fake_dsi.*, tests/fake_dme.*, src/common/most/dsi_abi.h.

@@ -3,3 +3,7 @@ PolyForm Noncommercial 1.0.0 (https://polyformproject.org/licenses/noncommercial
 
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 Required Notice: CarPlay Advanced by st1ng (https://github.com/st1ng/nbtevo-carplay-advanced)
+
+src/most.h is a port of ID6 Apps' MOST fallback (https://github.com/inotbarnacle/ID6_apps_prerelease,
+source/native/src/common/most), and tests/id6 holds its host test stand-ins, under the MIT License:
+Copyright (c) 2026 ID6 Apps contributors (full text in tests/id6/LICENSE).

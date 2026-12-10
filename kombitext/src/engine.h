@@ -83,11 +83,15 @@ void ipText(const u8 *ip, char *o) {
 }
 
 // ---- HSFZ ---------------------------------------------------------------------------------------------------------------------
+#include "most.h"
+
 struct Hsfz {
   kombi::Client c;  // its TCP helpers (connect with timeout, send, receive with SO_RCVTIMEO)
   int fd;
   u8 ip[4];
   char where[16];
+  bool viaMost;  // no gateway: the head unit's UDS tunnel over MOST (most.h)
+  int connFails;  // failed connects in a row (the gateway itself is gone, not only a silent DME)
 
   bool connectTo(const u8 *a) {
     c.init(a, (unsigned short)(getenv("KT_GW_PORT") ? toInt(getenv("KT_GW_PORT"), 6801) : 6801), 1500);
@@ -103,8 +107,28 @@ struct Hsfz {
   }
   // the UDS reply length (positive reply after the prefix check), -1 link, -2 negative (*neg = its code)
   int request(u8 ecu, const u8 *uds, u32 n, const u8 *prefix, u32 pn, u8 *reply, u32 cap, int *neg) {
-    if (fd < 0 && (fd = c.connectFd(1500)) < 0)
-      return -1;
+    *neg = 0;
+    if (viaMost) {
+      int r = most::request(ecu, uds, n, 2000);
+      if (r < 1)
+        return -1;
+      const u8 *b = most::g_resp;
+      if (r == 3 && b[0] == 0x7f) {
+        *neg = b[2];
+        return -2;
+      }
+      if ((u32)r < pn || differ(b, prefix, pn) || (u32)r > cap)
+        return -1;
+      memcpy(reply, b, (u32)r);
+      return r;
+    }
+    if (fd < 0) {
+      if ((fd = c.connectFd(1500)) < 0) {
+        connFails++;
+        return -1;
+      }
+      connFails = 0;
+    }
     u8 q[40] = { 0, 0, 0, 0, 0, 1, 0xf4, ecu };
     if (n > sizeof q - 8)
       return -1;
@@ -243,8 +267,29 @@ bool discover(u8 *found) {
 }
 
 // the gateway, connected: KT_GW, the shared ID6 setting, the reference address, discovery
+bool findGatewayHsfz(Hsfz &g);
+// KT_DIAG: hsfz (only the gateway), most (only the tunnel), else the gateway and then the tunnel
 bool findGateway(Hsfz &g) {
   g.fd = -1;
+  g.viaMost = false;
+  g.connFails = 0;
+  const char *d = getenv("KT_DIAG");
+  if (!(d && eq(d, "most")) && findGatewayHsfz(g))
+    return true;
+  if (d && eq(d, "hsfz"))
+    return false;
+  if (!most::open(3000)) {
+    out("kombitext: MOST: ");
+    out(most::g_why);
+    out("\n");
+    most::close();
+    return false;
+  }
+  g.viaMost = true;
+  cpy(g.where, sizeof g.where, "MOST", 0xffff);
+  return true;
+}
+bool findGatewayHsfz(Hsfz &g) {
   u8 ip[4];
   const char *env = getenv("KT_GW");
   if (env && *env) {
@@ -331,7 +376,7 @@ void itemText(const Item &it, char *text, u32 cap, char *num, u32 ncap) {
 int runObd() {
   Hsfz g;
   if (!findGateway(g)) {
-    out("kombitext: няма връзка с диагностичния шлюз (опитах gateway-ip.txt, 169.254.21.3 и търсене)\n");
+    out("kombitext: няма връзка с диагностичния шлюз (опитах gateway-ip.txt, 169.254.21.3, търсене и MOST)\n");
     return 6;
   }
   out("kombitext: шлюз ");
@@ -369,7 +414,67 @@ int runObd() {
   out(line);
   out("\n");
   g.drop();
+  most::close();
   return n >= 0 ? 0 : 7;
+}
+
+// KT_MODE=most KT_REQ="0105 22F405": the tunnel step by step, then each request to the DME (0x12) and its raw reply
+int runMost() {
+  out("kombitext: MOST: отварям тунела към двигателя...\n");
+  if (!most::open(4000)) {
+    out("kombitext: MOST: НЕ: ");
+    out(most::g_why);
+    out("\n");
+    most::close();
+    return 9;
+  }
+  out("kombitext: MOST: тунелът е отворен\n");
+  const char *hex = "0123456789ABCDEF";
+  const char *p = getenv("KT_REQ");
+  if (!p || !*p)
+    p = "0100 0105";
+  int good = 0;
+  while (*p) {
+    u8 q[16];
+    u32 n = 0;
+    int half = -1;
+    for (; *p && *p != ' ' && *p != ','; p++) {
+      char ch = *p;
+      int v = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+      if (v < 0)
+        continue;
+      if (half < 0)
+        half = v;
+      else if (n < sizeof q) {
+        q[n++] = (u8)(half << 4 | v);
+        half = -1;
+      }
+    }
+    while (*p == ' ' || *p == ',')
+      p++;
+    if (!n)
+      continue;
+    char line[160];
+    u32 k = 0;
+    for (u32 i = 0; i < n; i++) {
+      line[k++] = hex[q[i] >> 4];
+      line[k++] = hex[q[i] & 15];
+    }
+    int r = most::request(0x12, q, n, 2000);
+    k = append(line, k, sizeof line, r > 0 ? " -> " : r == -1 ? " -> няма отговор" : r == -3 ? " -> тунелът отказа" : " -> връзката падна");
+    for (int i = 0; i < r && i < 24 && k + 4 < sizeof line; i++) {
+      line[k++] = hex[most::g_resp[i] >> 4];
+      line[k++] = hex[most::g_resp[i] & 15];
+      line[k++] = ' ';
+    }
+    line[k] = 0;
+    out(line);
+    out("\n");
+    if (r > 0 && most::g_resp[0] != 0x7f)
+      good++;
+  }
+  most::close();
+  return good ? 0 : 7;
 }
 
 int runEngine(kombi::Output &o, const char *marker) {
@@ -380,7 +485,7 @@ int runEngine(kombi::Output &o, const char *marker) {
   }
   static Hsfz g;
   if (!findGateway(g)) {
-    out("kombitext: няма връзка с диагностичния шлюз (опитах gateway-ip.txt, 169.254.21.3 и търсене)\n");
+    out("kombitext: няма връзка с диагностичния шлюз (опитах gateway-ip.txt, 169.254.21.3, търсене и MOST)\n");
     return 6;
   }
   out("kombitext: шлюз ");
@@ -454,6 +559,11 @@ int runEngine(kombi::Output &o, const char *marker) {
         lastText[0] = 0;
       }
       hadData = hadData || anyNow;
+      if (!g.viaMost && g.connFails >= 3 && !getenv("KT_DIAG")) {  // ENET извадено: пазачът ще пусне MOST
+        out("kombitext: шлюзът изчезна (ENET извадено?): спирам, за да тръгна наново\n");
+        rc = 8;
+        break;
+      }
       sinceRead = 0;
     }
     if (sinceRotate >= (u32)rotateMs) {
@@ -492,6 +602,7 @@ int runEngine(kombi::Output &o, const char *marker) {
     sinceRead += (u32)pollMs;
   }
   g.drop();
+  most::close();
   if (!yielding) {
     o.shown = true;
     o.clear();

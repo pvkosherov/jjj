@@ -29,7 +29,7 @@ class FakeGateway(object):
     """HSFZ gateway on 127.0.0.1: acknowledges each request (ctrl 2), sometimes an alive check / 7F 78 pending first,
     then answers OBD 01 <pid> from self.pids (else 7F 01 12)."""
     def __init__(self, pids):
-        self.pids, self.requests, self.alive_answers = pids, [], 0
+        self.pids, self.requests, self.alive_answers, self.clients = pids, [], 0, []
         self.srv = socket.socket()
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.srv.bind(('127.0.0.1', 0))
@@ -43,6 +43,7 @@ class FakeGateway(object):
                 c, _ = self.srv.accept()
             except OSError:
                 return
+            self.clients.append(c)
             threading.Thread(target=self.client, args=(c,), daemon=True).start()
 
     @staticmethod
@@ -81,6 +82,12 @@ class FakeGateway(object):
         except OSError:
             pass
         self.srv.close()
+        for c in self.clients:          # the gateway is gone altogether (ENET unplugged)
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            c.close()
 
 
 class KombiTextTest(unittest.TestCase):
@@ -88,8 +95,15 @@ class KombiTextTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.exe = Path(cls.tmp.name) / 'kombitext-host'
-        subprocess.run(['c++', '-std=c++11', '-DKOMBI_HOST', '-I', str(UP / 'src'), '-o', str(cls.exe),
-                        str(HERE / 'src' / 'kombitext.cpp')], check=True)
+        # ID6 Apps' fake DSI library and DME (tests/id6, MIT) stand in for the head unit's MOST tunnel
+        objs = []
+        for c in ('id6/fake_dsi.c', 'id6/fake_dme.c', 'most_fake_env.c'):
+            o = Path(cls.tmp.name) / (Path(c).stem + '.o')
+            subprocess.run(['cc', '-std=c99', '-DMOST_HOST', '-pthread', '-I', str(HERE / 'tests' / 'id6'), '-c',
+                            str(HERE / 'tests' / c), '-o', str(o)], check=True)
+            objs.append(str(o))
+        subprocess.run(['c++', '-std=c++11', '-DKOMBI_HOST', '-pthread', '-I', str(UP / 'src'), '-o', str(cls.exe),
+                        str(HERE / 'src' / 'kombitext.cpp')] + objs, check=True)
 
     def setUp(self):
         self.k = tk.FakeKombi()
@@ -259,6 +273,48 @@ class KombiTextTest(unittest.TestCase):
         self.assertIn('наново', out)
         self.assertGreaterEqual(len([r for r in woke if r['method'] == 0x2]), 1, [r['method'] for r in woke])
         self.assertIn('Антифриз 82°C', self.texts(woke))
+
+    def test_most_probe(self):
+        e = self.env(KT_MODE='most', KT_REQ='0105 015C', KT_FAKE_MOST='up', KT_FAKE_RAW='0105=41057B;015C=7F0112')
+        p = subprocess.run([str(self.exe)], env=e, capture_output=True, text=True, timeout=30)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('тунелът е отворен', p.stdout)
+        self.assertIn('0105 -> 41 05 7B', p.stdout)
+        self.assertIn('015C -> 7F 01 12', p.stdout)
+
+    def test_most_no_server(self):
+        e = self.env(KT_MODE='most', KT_FAKE_MOST='no-server')
+        p = subprocess.run([str(self.exe)], env=e, capture_output=True, text=True, timeout=30)
+        self.assertEqual(p.returncode, 9, p.stdout)
+        self.assertIn('НЕ:', p.stdout)
+
+    def test_engine_over_most_without_gateway(self):
+        flag = Path(self.tmp.name) / 'e4.run'
+        flag.write_text('1')
+        e = self.env(KT_MODE='engine', KT_FILE=flag, KT_ITEMS='coolant,volt', KT_GW='127.0.0.1', KT_GW_PORT='1',
+                     KT_ROTATE_MS=400, KT_POLL_MS=200, KT_FAKE_MOST='up', KT_FAKE_RAW='0105=41057B;0142=4142393C')
+        proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
+        time.sleep(4)
+        texts = self.texts(self.k.take())
+        flag.unlink()
+        out, _ = proc.communicate(timeout=20)
+        self.assertIn('шлюз MOST', out)
+        self.assertIn('Антифриз 83°C', texts)
+        self.assertIn('Акумулатор 14.6V', texts)
+
+    def test_engine_leaves_when_gateway_goes(self):
+        g = self.gw({0x05: [122]})
+        flag = Path(self.tmp.name) / 'e5.run'
+        flag.write_text('1')
+        e = self.env(KT_MODE='engine', KT_FILE=flag, KT_ITEMS='coolant', KT_GW='127.0.0.1', KT_GW_PORT=g.port,
+                     KT_ROTATE_MS=400, KT_POLL_MS=200)
+        proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
+        time.sleep(1.2)
+        g.close()                                   # the ENET cable comes out
+        out, _ = proc.communicate(timeout=30)
+        self.assertEqual(proc.returncode, 8, out)
+        self.assertIn('шлюзът изчезна', out)
+        self.assertIn('изчистено', out)
 
     def test_engine_yields_to_carplay(self):
         g = self.gw({0x5C: [127], 0x05: [122]})

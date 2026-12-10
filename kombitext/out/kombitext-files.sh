@@ -16,6 +16,7 @@ cat > kombitext.sh <<'KT_FILE_END'
 #     engine [oil,coolant]             данни от двигателя на живо (по ред), докато не дадеш stop
 #                                      показатели: oil, coolant, intake, volt, boost
 #     obd 05                           една OBD заявка 01 05 към двигателя: суров отговор (за проверка)
+#     most [0105 22F405 ...]           връзката с двигателя през MOST (без ENET): стъпките и суровите отговори
 #     clear                            маха каквото е останало в километража
 #     log                              последните съобщения на start
 #     autostart on [coolant,intake,volt]  engine сам при всяко пускане на мултимедията (ред в /bin/start_screen.sh)
@@ -74,6 +75,8 @@ case "$(uname -n)" in
     hu-jacinto*) exec on -f hu-omap /bin/sh "$D/kombitext.sh" "$@" ;;
 esac
 [ -f "$LIB" ] || { echo "Няма $LIB: първо install"; exit 1; }
+# връзката през MOST (most.h) отваря libsys_dsi_base.cpp-ne.so.4, а нейните библиотеки са в /opt/sys/lib
+export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}/opt/sys/lib"
 
 write_file() {    # write_file ТЕКСТ [ЧИСЛО]
     printf '%s\n%s\n' "$1" "${2:-0}" > "$FILE"
@@ -234,6 +237,9 @@ case "$1" in
         cat "$LOG" ;;
     obd)
         KT_MODE=obd KT_PID="${2:-05}" LD_PRELOAD=$LIB /bin/cat ;;
+    most)
+        shift
+        KT_MODE=most KT_REQ="${*:-0100 0105 010F 0142 015C 22F405}" LD_PRELOAD=$LIB /bin/cat < /dev/null ;;
     stop)
         [ -f "$D/autostart" ] && echo 1 > "$PAUSE" && echo "(автоматичният старт чака до следващото пускане на мултимедията или до engine)"
         rm -f "$FILE" "$RUN"
@@ -259,7 +265,7 @@ case "$1" in
         rm -rf "$D" "$LOG" "$PAUSE" "$BLOG" "$PIDF"
         echo "Изтрито" ;;
     *)
-        sed -n '2,25p' "$0" ;;
+        sed -n '2,24p' "$0" ;;
 esac
 KT_FILE_END
 cat > boot.sh <<'KT_FILE_END'

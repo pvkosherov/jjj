@@ -192,6 +192,8 @@ int run() {
   }
   if (eq(mode, "obd"))
     return runObd();
+  if (eq(mode, "most"))
+    return runMost();
   const char *marker = getenv("KT_MARKER");  // тестове
   marker = marker && *marker ? marker : RG_KOMBI_MARKER;
   if (eq(mode, "engine"))
