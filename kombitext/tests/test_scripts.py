@@ -103,22 +103,22 @@ class MenuInstall(unittest.TestCase):
         try:
             plug = os.path.join(b.t.name, "Plugins")
             b.env["KT_TEST_PLUG"] = plug
-            for n, text in (("libKombiText.so", "so"), ("KombiText.manifest", "m"), ("KombiText_ALL_Texts.zip", "z"),
-                            ("KombiText.xml", 'applicationType="Navigation"'), ("KombiText-vehicle.xml", 'applicationType="VehicleInformation"')):
+            for n, text in (("libKombiMenu.so", "so"), ("KombiMenu.manifest", "m"), ("KombiMenu_ALL_Texts.zip", "z"),
+                            ("KombiMenu.xml", 'applicationType="Navigation"'), ("KombiMenu-vehicle.xml", 'applicationType="VehicleInformation"')):
                 with open(os.path.join(b.d, n), "w") as f:
                     f.write(text)
-            xml = os.path.join(plug, "KombiText", "KombiText.xml")
+            xml = os.path.join(plug, "KombiMenu", "KombiMenu.xml")
             self.assertEqual(b.run("menu", "on").returncode, 0)
             self.assertIn("Navigation", open(xml).read())
             self.assertEqual(b.run("menu", "vehicle").returncode, 0)
             self.assertIn("VehicleInformation", open(xml).read())
-            self.assertEqual(sorted(os.listdir(os.path.join(plug, "KombiText"))),
-                             ["KombiText.manifest", "KombiText.xml", "KombiText_ALL_Texts.zip", "libKombiText.so"])
+            self.assertEqual(sorted(os.listdir(os.path.join(plug, "KombiMenu"))),
+                             ["KombiMenu.manifest", "KombiMenu.xml", "KombiMenu_ALL_Texts.zip", "libKombiMenu.so"])
             self.assertEqual(b.run("menu", "off").returncode, 0)
-            self.assertFalse(os.path.exists(os.path.join(plug, "KombiText")))
-            os.remove(os.path.join(b.d, "libKombiText.so"))
+            self.assertFalse(os.path.exists(os.path.join(plug, "KombiMenu")))
+            os.remove(os.path.join(b.d, "libKombiMenu.so"))
             self.assertNotEqual(b.run("menu", "on").returncode, 0)          # a file missing: nothing installed
-            self.assertFalse(os.path.exists(os.path.join(plug, "KombiText")))
+            self.assertFalse(os.path.exists(os.path.join(plug, "KombiMenu")))
         finally:
             b.t.cleanup()
 

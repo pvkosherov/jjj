@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The KombiText menu plugin (src/menu.cpp) on the host: a stand-in PluginApp records handlers and models; kombitext.sh calls
+"""The KombiMenu menu plugin (src/menu.cpp) on the host: a stand-in PluginApp records handlers and models; kombitext.sh calls
 are written to a file instead of run. Also checks that plugin/make_menu.py's XML and the handlers agree."""
 import os, re, subprocess, sys, tempfile, unittest
 
@@ -90,11 +90,11 @@ class Xml(unittest.TestCase):
         src = open(os.path.join(ROOT, 'src', 'menu.cpp'), encoding='utf-8').read()
         handlers = {5, 6} | {int(a) for a in re.findall(r'\{ "\w+", (\d+), \d+, false \}', src)}
         models = {12, 14} | {int(m) for m in re.findall(r'\{ "\w+", \d+, (\d+), false \}', src)}
-        for name in ('KombiText.xml', 'KombiText-vehicle.xml'):
+        for name in ('KombiMenu.xml', 'KombiMenu-vehicle.xml'):
             x = open(os.path.join(out, name), encoding='utf-8').read()
             self.assertEqual({int(a) for a in re.findall(r'<checkbox action="(\d+)"', x)}, handlers)
             self.assertEqual({int(a) for a in re.findall(r'<raBoolModel id="(\d+)"', x)}, models)
-        self.assertIn('applicationType="Navigation"', open(os.path.join(out, 'KombiText.xml'), encoding='utf-8').read())
+        self.assertIn('applicationType="Navigation"', open(os.path.join(out, 'KombiMenu.xml'), encoding='utf-8').read())
 
 
 if __name__ == '__main__':

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <plugin>
-	<name>KombiText</name>
+	<name>KombiMenu</name>
 	<type>App</type>
-	<file>{pluginDir}/KombiText</file>
+	<file>{pluginDir}/KombiMenu</file>
 	<config>
 		<autoStart>yes</autoStart>
 		<dependencies>
@@ -13,8 +13,8 @@
 			</pluginAppConnector>
 		</dependencies>
 		<parameters>
-			<DescFile>{pluginDir}/KombiText.xml</DescFile>
-			<TextDBFile>{pluginDir}/KombiText_ALL_Texts.zip</TextDBFile>
+			<DescFile>{pluginDir}/KombiMenu.xml</DescFile>
+			<TextDBFile>{pluginDir}/KombiMenu_ALL_Texts.zip</TextDBFile>
 		</parameters>
 	</config>
 </plugin>

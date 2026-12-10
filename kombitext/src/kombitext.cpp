@@ -283,6 +283,11 @@ int run() {
 }  // namespace
 int main() { return run(); }
 #else
-__attribute__((constructor)) void kombitextMain() { _exit(run()); }
+// Only when kombitext.sh started it (KT_MODE is always set there): loaded into any other process by mistake (as an HMI plugin,
+// say), it must do nothing rather than end that process.
+__attribute__((constructor)) void kombitextMain() {
+  if (getenv("KT_MODE"))
+    _exit(run());
+}
 }  // namespace
 #endif

@@ -81,7 +81,7 @@ ssh -o HostKeyAlgorithms=+ssh-rsa -o MACs=+hmac-sha1 root@169.254.199.99
 (след `mount -o remount rw /fs/sda0`).
 
 ## Меню „Километраж“ в iDrive
-Малък HMI плъгин (`libKombiText.so`, по модела на менюто на CarPlay Advanced) с отметки:
+Малък HMI плъгин (`libKombiMenu.so`, по модела на менюто на CarPlay Advanced) с отметки:
 **Показвай в километража**, **Автоматично при запалване** и показателите (Антифриз, Въздух, Акумулатор, Турбо, Масло).
 Плъгинът само пише файлове и пуска `kombitext.sh` — самата работа е същата като от SSH.
 

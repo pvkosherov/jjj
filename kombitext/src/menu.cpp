@@ -2,13 +2,13 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // Required Notice: CarPlay Advanced by st1ng (https://github.com/st1ng/nbtevo-carplay-advanced)
 //
-// libKombiText.so — менюто "Километраж" в iDrive (HMI плъгин), за да се пуска и спира kombitext без лаптоп.
+// libKombiMenu.so — менюто "Километраж" в iDrive (HMI плъгин), за да се пуска и спира kombitext без лаптоп.
 // Плъгинът само пише файлове и пуска kombitext.sh (spawn P_NOWAITO, HMI-то не чака нищо); работата върши kombitext.sh.
 //
 // Връзката с HMI-то (bmw::PluginApp, копие на vtable-а със сменен onInit, pluginAppInfo) е по CarPlay Advanced src/cpm.cpp
-// (ABI-то е картографирано от NBT-AAD). Описанието на менюто е в plugin/KombiText.xml, текстовете в plugin/texts.py.
+// (ABI-то е картографирано от NBT-AAD). Описанието на менюто е в plugin/KombiMenu.xml, текстовете в plugin/texts.py.
 //
-// Меню (действие / модел; плъгин/KombiText.xml):
+// Меню (действие / модел; плъгин/KombiMenu.xml):
 //   Километраж
 //     5 / 12   Показвай в километража     вкл.: kombitext.sh engine <показатели>; изкл.: kombitext.sh stop
 //     6 / 14   Автоматично при запалване   вкл.: kombitext.sh autostart on <показатели>; изкл.: изтрива autostart
@@ -200,7 +200,7 @@ bool readLine(const char *p, char *out, unsigned cap) {
 void logLine(const char *a, const char *b = "") {
   char p[96], line[256];
   shm(p, sizeof p, "kombitext.menu.log");
-  join(line, sizeof line, "KombiText: ", a, b);
+  join(line, sizeof line, "KombiMenu: ", a, b);
   int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0644);
   if (fd < 0)
     return;
@@ -434,12 +434,12 @@ int main(int argc, char **argv) {
   return 0;
 }
 #else
-extern "C" void *KombiText_create(bmw::IDispatcher &disp, const char *name, const bmw::Bundle &params, const bmw::Bundle &config) {
+extern "C" void *KombiMenu_create(bmw::IDispatcher &disp, const char *name, const bmw::Bundle &params, const bmw::Bundle &config) {
   void *obj = malloc(0x200);
   if (!obj)
     return 0;
   memset(obj, 0, 0x200);
-  new (obj) bmw::PluginApp(disp, bmw::BasicString<char>(name ? name : "KombiText"), 1, 0, bmw::RHMI_INTERFACE_VERSION_1, params, config);
+  new (obj) bmw::PluginApp(disp, bmw::BasicString<char>(name ? name : "KombiMenu"), 1, 0, bmw::RHMI_INTERFACE_VERSION_1, params, config);
   void **base = *reinterpret_cast<void ***>(obj);
   memcpy(g_vtbl, base - 2, sizeof(g_vtbl));
   g_vtbl[2 + kSlotOnInit] = reinterpret_cast<void *>(&appOnInit);
@@ -447,7 +447,7 @@ extern "C" void *KombiText_create(bmw::IDispatcher &disp, const char *name, cons
   logLine("create ok");
   return obj;
 }
-extern "C" void KombiText_destroy(void *app) {
+extern "C" void KombiMenu_destroy(void *app) {
   if (!app)
     return;
   void **vt = *reinterpret_cast<void ***>(app);
@@ -462,6 +462,6 @@ struct pai {
   void *create;
   void *destroy;
 };
-__attribute__((used, visibility("default"))) struct pai pluginAppInfo = { 1, "KombiText", "kombitext", 1, (void *)KombiText_create,
-                                                                          (void *)KombiText_destroy };
+__attribute__((used, visibility("default"))) struct pai pluginAppInfo = { 1, "KombiMenu", "kombitext", 1, (void *)KombiMenu_create,
+                                                                          (void *)KombiMenu_destroy };
 #endif

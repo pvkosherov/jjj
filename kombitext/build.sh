@@ -26,11 +26,11 @@ for s in $(llvm-nm -u out/menu.o | awk '{print $NF}' | grep '^_ZN3bmw'); do prin
 clang "${CF[@]}" -c out/stubs/fw.s -o out/stubs/fw.o
 "${LD[@]}" -soname libAppFramework.A.so -o out/stubs/libAppFramework.A.so out/stubs/fw.o
 "${LD[@]}" -soname libCoreFramework.A.so -o out/stubs/libCoreFramework.A.so out/stubs/empty.o
-"${LD[@]}" -soname libKombiText.so -o out/libKombiText.so out/menu.o -Lout/stubs -l:libAppFramework.A.so -l:libCoreFramework.A.so -l:libc.so.3
-if llvm-objdump -T out/libKombiText.so | grep UND | grep -q aeabi; then echo "грешка: неразрешени __aeabi_* в libKombiText.so"; exit 1; fi
-llvm-objdump -T out/libKombiText.so | grep -q ' pluginAppInfo$' || { echo "грешка: няма pluginAppInfo"; exit 1; }
+"${LD[@]}" -soname libKombiMenu.so -o out/libKombiMenu.so out/menu.o -Lout/stubs -l:libAppFramework.A.so -l:libCoreFramework.A.so -l:libc.so.3
+if llvm-objdump -T out/libKombiMenu.so | grep UND | grep -q aeabi; then echo "грешка: неразрешени __aeabi_* в libKombiMenu.so"; exit 1; fi
+llvm-objdump -T out/libKombiMenu.so | grep -q ' pluginAppInfo$' || { echo "грешка: няма pluginAppInfo"; exit 1; }
 python3 plugin/make_menu.py out
-cp plugin/KombiText.manifest out/
+cp plugin/KombiMenu.manifest out/
 
 python3 tests/test_host.py "$UP"
 python3 tests/test_scripts.py
@@ -41,7 +41,7 @@ cp kombitext.sh boot.sh install.bat out/
     echo '#!/bin/sh'
     echo '# kombitext: текстовите файлове; пуска се като: sh kombitext-files.sh <папка>'
     echo 'cd "$1" || exit 1'
-    for f in kombitext.sh boot.sh KombiText.manifest KombiText.xml KombiText-vehicle.xml; do
+    for f in kombitext.sh boot.sh KombiMenu.manifest KombiMenu.xml KombiMenu-vehicle.xml; do
         grep -q '^KT_FILE_END$' out/$f && { echo "грешка: $f съдържа KT_FILE_END"; exit 1; }
         echo "cat > $f <<'KT_FILE_END'"
         cat out/$f
@@ -50,5 +50,7 @@ cp kombitext.sh boot.sh install.bat out/
     echo 'chmod 755 kombitext.sh boot.sh'
     echo 'echo "текстовите файлове: готово"'
 } > out/kombitext-files.sh
-( cd out && sha256sum libkombitext.so libKombiText.so KombiText_ALL_Texts.zip kombitext-files.sh > SHA256SUMS )
+# Windows (и zip-ът там) не различава главни от малки букви: две имена, които се различават само така, се презаписват
+dup=$(ls out | tr 'A-Z' 'a-z' | sort | uniq -d); [ -z "$dup" ] || { echo "грешка: имена, еднакви без главни букви: $dup"; exit 1; }
+( cd out && sha256sum libkombitext.so libKombiMenu.so KombiMenu_ALL_Texts.zip kombitext-files.sh > SHA256SUMS )
 echo "Готово: out/libkombitext.so"
