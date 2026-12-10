@@ -23,7 +23,7 @@ cat > kombitext.sh <<'KT_FILE_END'
 #     autostart off                    маха реда от /bin/start_screen.sh
 #     autostart                        включен ли е; лог на автоматичния старт
 #     restart [показатели]             engine отначало (менюто го ползва, когато смениш показател)
-#     menu on | menu vehicle | menu off   менюто "Километраж" в iDrive: в Навигация / в Моят автомобил / махане
+#     menu on | menu nav | menu off   менюто "Километраж" в iDrive: в Моят автомобил / в Навигация / махане
 #                                      (важи след рестарт на мултимедията)
 #     uninstall                        спира и изтрива всичко (и автоматичния старт, и менюто)
 D=${KT_TEST_D:-/var/opt/hmi/data/rw/kombitext}            # KT_TEST_*: само за тестовете
@@ -192,8 +192,8 @@ case "$1" in
         exec /bin/sh "$D/kombitext.sh" engine "${2:-coolant,intake,volt}" ;;
     menu)
         case "$2" in
-            on|nav) menu_on KombiMenu.xml || exit 1; W="Навигация" ;;
-            vehicle) menu_on KombiMenu-vehicle.xml || exit 1; W="Моят автомобил" ;;
+            on|vehicle) menu_on KombiMenu-vehicle.xml || exit 1; W="Моят автомобил" ;;
+            nav) menu_on KombiMenu.xml || exit 1; W="Навигация" ;;
             off) menu_off || exit 1; W= ;;
             *) [ -d "$PLUG" ] && echo "Менюто е инсталирано: $PLUG" || echo "Менюто не е инсталирано"
                cat "$SHM/kombitext.menu.log" 2> /dev/null

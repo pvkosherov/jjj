@@ -109,13 +109,13 @@ class MenuInstall(unittest.TestCase):
                     f.write(text)
             xml = os.path.join(plug, "KombiMenu", "KombiMenu.xml")
             self.assertEqual(b.run("menu", "on").returncode, 0)
-            self.assertIn("Navigation", open(xml).read())
+            self.assertIn("VehicleInformation", open(xml).read())
             self.assertIn("kombitext boot hook", b.ss_text())               # the watcher runs the menu's commands
             self.assertTrue(os.path.exists(os.path.join(b.d, "menu")))
             self.assertEqual(b.run("autostart", "off").returncode, 0)        # the line stays for the menu
             self.assertIn("kombitext boot hook", b.ss_text())
-            self.assertEqual(b.run("menu", "vehicle").returncode, 0)
-            self.assertIn("VehicleInformation", open(xml).read())
+            self.assertEqual(b.run("menu", "nav").returncode, 0)
+            self.assertIn("Navigation", open(xml).read())
             self.assertEqual(sorted(os.listdir(os.path.join(plug, "KombiMenu"))),
                              ["KombiMenu.manifest", "KombiMenu.xml", "KombiMenu_ALL_Texts.zip", "libKombiMenu.so"])
             self.assertEqual(b.run("menu", "off").returncode, 0)
