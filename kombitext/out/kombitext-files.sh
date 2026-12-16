@@ -25,6 +25,8 @@ cat > kombitext.sh <<'KT_FILE_END'
 #     restart [показатели]             engine отначало (менюто го ползва, когато смениш показател)
 #     menu on | menu nav | menu off   менюто "Километраж" в iDrive: в Моят автомобил / в Навигация / махане
 #                                      (важи след рестарт на мултимедията)
+#     arrows                           проба: 4 варианта без стрелки, по 12 s ("Вариант 1".."Вариант 4")
+#     arrows 1..4 | arrows off         избира варианта за engine/show (off = стрелките както досега)
 #     uninstall                        спира и изтрива всичко (и автоматичния старт, и менюто)
 D=${KT_TEST_D:-/var/opt/hmi/data/rw/kombitext}            # KT_TEST_*: само за тестовете
 DD=${KT_TEST_DD:-/fs/sda1/opt/hmi/data/ID5/kombitext}     # същата папка на диска (/var го няма при зареждане)
@@ -78,6 +80,20 @@ esac
 [ -f "$LIB" ] || { echo "Няма $LIB: първо install"; exit 1; }
 # връзката през MOST (most.h) отваря libsys_dsi_base.cpp-ne.so.4, а нейните библиотеки са в /opt/sys/lib
 export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}/opt/sys/lib"
+
+# стрелките: "ОСНОВНА СЛЕДВАЩИ БЕЗ_ЛЕНТИ" (KT_DIR, KT_DIR_NEXT, KT_NOLANES); файлът arrows пази избрания вариант
+variant() {    # variant N -> AD AN AL
+    case "$1" in
+        1) AD=1;   AN=;    AL=1 ;;     # само без лентите
+        2) AD=0;   AN=0;   AL=1 ;;
+        3) AD=255; AN=255; AL=1 ;;
+        4) AD=10;  AN=10;  AL=1 ;;     # флагче "финал" вместо стрелка
+        *) AD=;    AN=;    AL= ;;
+    esac
+}
+v=; [ -f "$D/arrows" ] && read -r v < "$D/arrows"
+variant "$v"
+export KT_DIR="$AD" KT_DIR_NEXT="$AN" KT_NOLANES="$AL"
 
 write_file() {    # write_file ТЕКСТ [ЧИСЛО]
     printf '%s\n%s\n' "$1" "${2:-0}" > "$FILE"
@@ -275,6 +291,25 @@ case "$1" in
         KT_MODE=clear LD_PRELOAD=$LIB /bin/cat ;;
     log)
         cat "$LOG" 2>/dev/null || echo "Няма лог" ;;
+    arrows)
+        case "$2" in
+            '')
+                is_running && { echo "Спирам engine за пробата (после: restart)"; rm -f "$FILE" "$RUN"; sleep 3; }
+                for n in 1 2 3 4; do
+                    variant $n
+                    echo "Вариант $n (KT_DIR=$AD KT_DIR_NEXT=$AN KT_NOLANES=$AL)"
+                    KT_DIR="$AD" KT_DIR_NEXT="$AN" KT_NOLANES="$AL" KT_MODE=show KT_TEXT="Вариант $n" KT_SECONDS=12 KT_DIST=0 LD_PRELOAD=$LIB /bin/cat < /dev/null
+                done
+                echo "Кой вариант беше без стрелки? Избери го с: arrows N" ;;
+            1|2|3|4) echo "$2" > "$D/arrows" && echo "Вариант $2 за engine и show." ;;
+            off|0) rm -f "$D/arrows"; echo "Стрелките както досега." ;;
+            *) echo 'Употреба: arrows | arrows 1..4 | arrows off'; exit 1 ;;
+        esac
+        if [ -n "$2" ] && is_running; then
+            items=; [ -f "$D/items" ] && read -r items < "$D/items"
+            ( trap '' HUP; /bin/sh "$D/kombitext.sh" restart "${items:-coolant,intake,volt}" < /dev/null > /dev/null 2>&1 & )
+            echo "engine тръгва наново с новите стрелки."
+        fi ;;
     uninstall)
         menu_off
         rm -f "$D/autostart"
@@ -283,7 +318,7 @@ case "$1" in
         rm -rf "$D" "$LOG" "$PAUSE" "$BLOG" "$PIDF"
         echo "Изтрито" ;;
     *)
-        sed -n '2,24p' "$0" ;;
+        sed -n '2,26p' "$0" ;;
 esac
 KT_FILE_END
 cat > boot.sh <<'KT_FILE_END'

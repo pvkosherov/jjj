@@ -152,6 +152,32 @@ class KombiTextTest(unittest.TestCase):
         self.assertTrue(any(r['method'] == 0x9 and len(r['body']) > 30 and r['body'][30] == 0 for r in reqs[-6:]), p.stdout)
         self.assertIn('изчистено', p.stdout)
 
+    def test_arrows_off(self):
+        def dirs(reqs):
+            out = {}
+            for r in reqs:
+                b = r['body']
+                if r['method'] == 0xA and len(b) > 33 and b[8] == 15 and b[21] == 15:
+                    out[int.from_bytes(b[4:8], 'big') & 0xffffff] = b[33]
+            return out
+        p = subprocess.run([str(self.exe)], env=self.env(KT_TEXT='Тест', KT_SECONDS=1), capture_output=True, text=True, timeout=20)
+        reqs = self.k.take()
+        self.assertTrue(any(r['method'] == 0x10 for r in reqs))          # as before: the template's lanes
+        self.assertEqual(dirs(reqs)[0], 1)
+        self.assertEqual(dirs(reqs)[1], 7)
+        p = subprocess.run([str(self.exe)], env=self.env(KT_TEXT='Тест', KT_SECONDS=1, KT_DIR=0, KT_DIR_NEXT=0, KT_NOLANES=1),
+                           capture_output=True, text=True, timeout=20)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        reqs = self.k.take()
+        self.check(reqs)
+        self.assertIn('Тест', self.texts(reqs))
+        self.assertFalse(any(r['method'] == 0x10 for r in reqs))
+        self.assertEqual(set(dirs(reqs).values()), {0})
+        for r in reqs:                                                     # no maneuver points at a lane model
+            b = r['body']
+            if r['method'] == 0xA and len(b) >= 62 and b[8] == 15 and b[21] == 15:
+                self.assertEqual(int.from_bytes(b[54:58], 'big'), 0)
+
     def test_file_updates_and_stop(self):
         f = Path(self.tmp.name) / 'kt.txt'
         f.write_text('Първи\n1\n', encoding='utf-8')

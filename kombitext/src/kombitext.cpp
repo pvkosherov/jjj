@@ -160,6 +160,80 @@ void toMan(const Msg &m, kombi::Man &k) {
   cpy(k.dist, sizeof k.dist, m.dist, 0xffff);
 }
 
+// ---- стрелките ------------------------------------------------------------------------------------------------------------------
+// Шаблонът на маршрута (kombitemplate.h) носи 5 маневри: 0 е нашата (KT_DIR), 1..4 са от записа (стрелки "надясно"/"обратно"),
+// а маневрите имат и ред с ленти (модели 0x10). KT_DIR_NEXT=N: стрелката на маневри 1..4; KT_NOLANES=1: без лентите.
+// Без тях всичко отива както в CarPlay Advanced (Output::showManeuver).
+int g_dirNext = -1;
+bool g_noLanes = false;
+void arrowsFromEnv() {
+  g_dirNext = toInt(getenv("KT_DIR_NEXT"), -1);
+  const char *s = getenv("KT_NOLANES");
+  g_noLanes = s && s[0] == '1';
+}
+// копие на графа със сменени стрелки / без ленти
+bool filterGraph(const kombi::Batch &in, kombi::Batch &out) {
+  out.clear();
+  static kombi::u8 t[kombi::kBody];
+  for (u32 i = 0; i < in.n; i++) {
+    kombi::u16 m = in.method[i];
+    u32 n = in.len[i];
+    if (n > sizeof t)
+      return false;
+    memcpy(t, in.body(i), n);
+    if (g_noLanes && m == 0x0010)
+      continue;
+    if (m == 0x000A && kombi::modelType(t, n) == 15 && n > 33 && t[21] == 15) {
+      if (g_dirNext >= 0 && kombi::modelIndex(t, n) != 0)
+        t[33] = (kombi::u8)g_dirNext;
+      if (g_noLanes && n >= 62 && kombi::getU32(t + 54) && !kombi::withLaneRefs(t, n, 0, 0))
+        return false;
+    }
+    if (!out.add(m, t, n))
+      return false;
+  }
+  return !out.bad;
+}
+// Output::showManeuver (kombi.h), с филтъра преди изпращане
+bool showMan(kombi::Output &o, const kombi::Man &m, u32 now) {
+  if (g_dirNext < 0 && !g_noLanes)
+    return o.showManeuver(m, now);
+  static kombi::Batch f;
+  bool done = false;
+  if (o.shown && o.inplaceOk && o.g.maneuver(m.dir, m.road, m.dist, m.unit, 0, o.all, o.b) && filterGraph(o.b, f)) {
+    int r = o.send("in-place maneuver", f);
+    if (r == kombi::Client::kOk)
+      done = true;
+    else if (r == kombi::Client::kRejected)
+      o.inplaceOk = false;
+    else {
+      o.linkLost(now);
+      return false;
+    }
+  }
+  if (!done) {
+    if (!o.g.start(m.dir, m.road, m.dist, m.unit, 0, o.b) || !filterGraph(o.b, f)) {
+      o.failed = true;
+      return false;
+    }
+    int r = o.send("route graph", f);
+    if (r == kombi::Client::kRejected) {
+      o.failed = true;
+      return false;
+    }
+    if (r != kombi::Client::kOk) {
+      o.linkLost(now);
+      return false;
+    }
+  }
+  o.shown = true;
+  o.tGraph = now;
+  o.posValid = false;
+  o.lastDir = m.dir;
+  o.lastUnit = m.unit;
+  return true;
+}
+
 #include "engine.h"
 
 int run() {
@@ -170,6 +244,7 @@ int run() {
 
   static kombi::Output o;
   o.init();
+  arrowsFromEnv();
   target(o.c);
 
   if (eq(mode, "probe")) {
@@ -231,7 +306,7 @@ int run() {
   static kombi::Man km;
   toMan(cur, km);
   u32 now = 1000;
-  if (!o.showManeuver(km, now)) {
+  if (!showMan(o, km, now)) {
     out("kombitext: километражът не прие текста: ");
     out(o.c.detail);
     out("\n");
@@ -255,7 +330,7 @@ int run() {
       continue;  // файлът се записва в момента (празен): следващия път
     if (next.dir != cur.dir || !eq(next.text, cur.text)) {
       toMan(next, km);
-      if (!o.showManeuver(km, now)) {
+      if (!showMan(o, km, now)) {
         out("kombitext: обновяването НЕ успя: ");
         out(o.c.detail);
         out("\n");

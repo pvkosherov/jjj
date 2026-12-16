@@ -585,7 +585,7 @@ int runEngine(kombi::Output &o, const char *marker) {
       itemText(items[cur], m.text, sizeof m.text, m.dist, sizeof m.dist);
       if (!eq(m.text, lastText) || !eq(m.dist, lastNum)) {
         toMan(m, km);
-        if (!o.showManeuver(km, now)) {
+        if (!showMan(o, km, now)) {
           out("kombitext: километражът не прие текста: ");
           out(o.c.detail);
           out("\n");
