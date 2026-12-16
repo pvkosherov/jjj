@@ -164,12 +164,16 @@ void toMan(const Msg &m, kombi::Man &k) {
 // Шаблонът на маршрута (kombitemplate.h) носи 5 маневри: 0 е нашата (KT_DIR), 1..4 са от записа (стрелки "надясно"/"обратно"),
 // а маневрите имат и ред с ленти (модели 0x10). KT_DIR_NEXT=N: стрелката на маневри 1..4; KT_NOLANES=1: без лентите.
 // Без тях всичко отива както в CarPlay Advanced (Output::showManeuver).
+// KT_NUM: полето с числото под текста ("34 m"): empty = празен текст, space = интервал; без него = стойността.
 int g_dirNext = -1;
 bool g_noLanes = false;
+int g_num = 0;  // 0 стойността, 1 празно, 2 интервал
 void arrowsFromEnv() {
   g_dirNext = toInt(getenv("KT_DIR_NEXT"), -1);
   const char *s = getenv("KT_NOLANES");
   g_noLanes = s && s[0] == '1';
+  s = getenv("KT_NUM");
+  g_num = s && eq(s, "empty") ? 1 : s && eq(s, "space") ? 2 : 0;
 }
 // копие на графа със сменени стрелки / без ленти
 bool filterGraph(const kombi::Batch &in, kombi::Batch &out) {
@@ -189,6 +193,11 @@ bool filterGraph(const kombi::Batch &in, kombi::Batch &out) {
       if (g_noLanes && n >= 62 && kombi::getU32(t + 54) && !kombi::withLaneRefs(t, n, 0, 0))
         return false;
     }
+    if (g_num && m == 0x000A && kombi::modelType(t, n) == 29 && kombi::modelIndex(t, n) == 0 && n > 22 && t[21] == 29) {
+      kombi::u32 end = 0;
+      if (!kombi::patchText(t, n, g_num == 1 ? "" : " ", 8, &end))
+        return false;
+    }
     if (!out.add(m, t, n))
       return false;
   }
@@ -196,7 +205,7 @@ bool filterGraph(const kombi::Batch &in, kombi::Batch &out) {
 }
 // Output::showManeuver (kombi.h), с филтъра преди изпращане
 bool showMan(kombi::Output &o, const kombi::Man &m, u32 now) {
-  if (g_dirNext < 0 && !g_noLanes)
+  if (g_dirNext < 0 && !g_noLanes && !g_num)
     return o.showManeuver(m, now);
   static kombi::Batch f;
   bool done = false;

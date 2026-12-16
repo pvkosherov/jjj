@@ -178,6 +178,16 @@ class KombiTextTest(unittest.TestCase):
             if r['method'] == 0xA and len(b) >= 62 and b[8] == 15 and b[21] == 15:
                 self.assertEqual(int.from_bytes(b[54:58], 'big'), 0)
 
+    def test_number_empty(self):
+        p = subprocess.run([str(self.exe)], env=self.env(KT_TEXT='Тест', KT_DIST='34', KT_SECONDS=1, KT_NUM='empty'),
+                           capture_output=True, text=True, timeout=20)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        reqs = self.k.take()
+        self.check(reqs)
+        self.assertIn('Тест', self.texts(reqs))
+        self.assertNotIn(('34', 3), self.dists(reqs))
+        self.assertIn(('', 3), self.dists(reqs))
+
     def test_file_updates_and_stop(self):
         f = Path(self.tmp.name) / 'kt.txt'
         f.write_text('Първи\n1\n', encoding='utf-8')

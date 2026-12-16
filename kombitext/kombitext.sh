@@ -23,6 +23,8 @@
 #                                      (важи след рестарт на мултимедията)
 #     arrows                           проба: 4 варианта без стрелки, по 12 s ("Вариант 1".."Вариант 4")
 #     arrows 1..4 | arrows off         избира варианта за engine/show (off = стрелките както досега)
+#     number                           проба: 4 варианта без числото под текста ("34 m"), по 12 s
+#     number 1..4 | number off         избира варианта (off = числото както досега)
 #     uninstall                        спира и изтрива всичко (и автоматичния старт, и менюто)
 D=${KT_TEST_D:-/var/opt/hmi/data/rw/kombitext}            # KT_TEST_*: само за тестовете
 DD=${KT_TEST_DD:-/fs/sda1/opt/hmi/data/ID5/kombitext}     # същата папка на диска (/var го няма при зареждане)
@@ -90,6 +92,19 @@ variant() {    # variant N -> AD AN AL
 v=; [ -f "$D/arrows" ] && read -r v < "$D/arrows"
 variant "$v"
 export KT_DIR="$AD" KT_DIR_NEXT="$AN" KT_NOLANES="$AL"
+# числото под текста: KT_NUM (empty / space) и мерната единица KT_UNIT (2 не е km/mi/m/yd/ft: може да не показва нищо)
+numvar() {    # numvar N -> NN NU
+    case "$1" in
+        1) NN=empty; NU= ;;
+        2) NN=space; NU= ;;
+        3) NN=;      NU=2 ;;
+        4) NN=empty; NU=2 ;;
+        *) NN=;      NU= ;;
+    esac
+}
+v=; [ -f "$D/number" ] && read -r v < "$D/number"
+numvar "$v"
+export KT_NUM="$NN" KT_UNIT="$NU"
 
 write_file() {    # write_file ТЕКСТ [ЧИСЛО]
     printf '%s\n%s\n' "$1" "${2:-0}" > "$FILE"
@@ -306,6 +321,25 @@ case "$1" in
             ( trap '' HUP; /bin/sh "$D/kombitext.sh" restart "${items:-coolant,intake,volt}" < /dev/null > /dev/null 2>&1 & )
             echo "engine тръгва наново с новите стрелки."
         fi ;;
+    number)
+        case "$2" in
+            '')
+                is_running && { echo "Спирам engine за пробата (после: restart)"; rm -f "$FILE" "$RUN"; sleep 3; }
+                for n in 1 2 3 4; do
+                    numvar $n
+                    echo "Вариант $n (KT_NUM=$NN KT_UNIT=$NU)"
+                    KT_NUM="$NN" KT_UNIT="$NU" KT_MODE=show KT_TEXT="Вариант $n" KT_SECONDS=12 KT_DIST=34 LD_PRELOAD=$LIB /bin/cat < /dev/null
+                done
+                echo "Кой вариант беше без число? Избери го с: number N" ;;
+            1|2|3|4) echo "$2" > "$D/number" && echo "Вариант $2 за числото." ;;
+            off|0) rm -f "$D/number"; echo "Числото както досега." ;;
+            *) echo 'Употреба: number | number 1..4 | number off'; exit 1 ;;
+        esac
+        if [ -n "$2" ] && is_running; then
+            items=; [ -f "$D/items" ] && read -r items < "$D/items"
+            ( trap '' HUP; /bin/sh "$D/kombitext.sh" restart "${items:-coolant,intake,volt}" < /dev/null > /dev/null 2>&1 & )
+            echo "engine тръгва наново."
+        fi ;;
     uninstall)
         menu_off
         rm -f "$D/autostart"
@@ -314,5 +348,5 @@ case "$1" in
         rm -rf "$D" "$LOG" "$PAUSE" "$BLOG" "$PIDF"
         echo "Изтрито" ;;
     *)
-        sed -n '2,26p' "$0" ;;
+        sed -n '2,28p' "$0" ;;
 esac
