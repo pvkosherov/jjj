@@ -7,7 +7,7 @@
 //
 // The page asks by a file, the readings go back by a file (both in KT_SHM, /dev/shmem):
 //   b47mon.want   "<counter> <page>"  written by the page about twice a second while it is on screen (page 1 engine, 2 DPF)
-//   b47mon.txt    "<model>=<text>" lines, the page's Richtext models (49 = the status line); written whole, then renamed
+//   b47mon.txt    "<model>=<text>" lines, the page's Richtext models (49 = the status line); rewritten in place in one write (rename() does not work in /dev/shmem)
 // A counter that stops for kStaleMs (or no file) = nobody looks: the readings stop.
 //
 //   KT_MODE=monitor   alone (the engine/KOMBI part off): until nobody looks or the engine run flag (KT_RUN) appears
@@ -277,15 +277,12 @@ bool monitorTick(Hsfz &g, u32 now) {
   k = append(text, k, sizeof text, got ? "Live \xb7 " : "No answer \xb7 ");
   k = append(text, k, sizeof text, g.where);
   k = append(text, k, sizeof text, "\n");
-  char tmp[128], fin[128];
-  shmPath(tmp, sizeof tmp, "b47mon.tmp");
+  char fin[128];
   shmPath(fin, sizeof fin, "b47mon.txt");
-  int fd = open(tmp, kOpenWrite, 0644);
+  int fd = open(fin, kOpenWrite, 0644);  // in place, one write: rename() does not work in /dev/shmem (QNX shared memory)
   if (fd >= 0) {
-    bool ok = write(fd, text, k) == (long)k;
+    write(fd, text, k);
     close(fd);
-    if (ok)
-      rename(tmp, fin);
   }
   (void)asked;
   return true;

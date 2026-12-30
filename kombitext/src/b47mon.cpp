@@ -274,24 +274,24 @@ void blankPage(int page) {
 }
 
 void writeWant() {
-  char p[96], tmp[96], line[32];
+  // straight into the file: /dev/shmem is QNX shared memory, rename() fails there (seen in the car)
+  char p[96], line[32];
   shm(p, sizeof p, "b47mon.want");
-  shm(tmp, sizeof tmp, "b47mon.want.tmp");
   unsigned k = putUnsigned(line, ++g_counter);
   line[k++] = ' ';
   line[k++] = (char)('0' + g_page);
   line[k++] = '\n';
-  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (fd < 0) {
-    logLine("cannot write b47mon.want.tmp");
+    logLine("cannot write b47mon.want");
     return;
   }
   bool ok = write(fd, line, k) == (long)k;
   close(fd);
-  if (ok && rename(tmp, p) == 0)
+  if (ok)
     g_wantWritten = true;
   else
-    logLine("cannot rename b47mon.want");
+    logLine("cannot write b47mon.want (short)");
 }
 
 // b47mon.txt into the models: "<model>=<text>" lines; only the visible page's models (and the status line)
@@ -306,6 +306,8 @@ void readValues() {
   close(fd);
   if (n <= 0)
     return;
+  while (n > 0 && b[n - 1] != '\n')  // the collector rewrites the file in place: only whole lines
+    n--;
   b[n] = 0;
   unsigned lo = g_page == 1 ? 50 : 60;
   for (char *s = b; *s;) {
