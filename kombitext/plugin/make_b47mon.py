@@ -4,8 +4,8 @@
   B47Mon.manifest  the plugin entry
   the titles (entry, pages) are text ids 21..23 of KombiMenu_ALL_Texts.zip (make_menu.py writes them; kombitext.sh mon on
   copies the zip in as B47Mon_ALL_Texts.zip)
-The captions and button texts are Richtext models the plugin fills at start (kCaptions in src/b47mon.cpp): Cyrillic in the
-XML's own text attributes is not relied on. The layout (property 20 x, 21 y, 9 width, 10 height) follows iDriveDeck 0.8.1's DPFDeck.xml (MIT).
+The captions and button texts are textIdModels from the same text file: the HMI shows a Richtext model's string as
+Latin-1, so the values (src/monitor.h) are ASCII / Latin-1 and every Bulgarian word comes from the text file. The layout (property 20 x, 21 y, 9 width, 10 height) follows iDriveDeck 0.8.1's DPFDeck.xml (MIT).
 Usage: make_b47mon.py <out dir>"""
 import os, sys
 
@@ -23,6 +23,10 @@ STATUS = 49
 CAPTION = 20      # a value model's caption is model + CAPTION (70..78, 80..88)
 BUTTONS = {31: 90, 32: 91}
 TEXTS = {21: TITLE, 22: PAGES[0][1], 23: PAGES[1][1]}   # in KombiMenu_ALL_Texts.zip (make_menu.py adds them)
+# the captions: text id = caption model - 40 (30..38, 40..48); the buttons: the page titles 22, 23
+for _p in PAGES:
+    TEXTS.update({m + CAPTION - 40: label for m, label in _p[3]})
+TEXT_MODELS = {10: 21, 11: 22, 12: 23, **{m: m - 40 for m in list(range(70, 79)) + list(range(80, 89))}, 90: 22, 91: 23}
 COLS = [54, 440, 826]
 ROWS = [(76, 123), (208, 255), (340, 387)]
 CARD_W = 342
@@ -53,10 +57,10 @@ def xml():
               '        </actions>',
               '      </combinedAction>']
     o += ['    </actions>', '    <models>']
-    o += ['      <textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % (k - 11, k) for k in sorted(TEXTS)]
-    rich = [STATUS] + sorted(BUTTONS.values())
+    o += ['      <textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % kv for kv in sorted(TEXT_MODELS.items())]
+    rich = [STATUS]
     for _, _, _, cells in PAGES:
-        rich += [m for m, _ in cells] + [m + CAPTION for m, _ in cells]
+        rich += [m for m, _ in cells]
     o += ['      <raDataModel id="%d" modelType="Richtext" />' % m for m in rich]
     o += ['    </models>', '    <hmiStates>',
           '      <hmiState id="100" text="B47" textModel="10">', '        <components>']

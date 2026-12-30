@@ -3,6 +3,7 @@
 checks that plugin/make_b47mon.py's XML, the plugin and the collector (src/monitor.h) use the same ids."""
 import os, re, subprocess, sys, tempfile, unittest
 import xml.etree.ElementTree as ET
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -28,7 +29,7 @@ class Plugin(unittest.TestCase):
         self.t.cleanup()
 
     def run_app(self, *steps):
-        out = subprocess.run([EXE] + list(steps), env=self.env, capture_output=True, text=True, check=True).stdout
+        out = subprocess.run([EXE] + list(steps), env=self.env, capture_output=True, check=True).stdout.decode('latin-1')
         return dict(l.split('=', 1) for l in out.strip().split('\n'))
 
     def want(self):
@@ -39,26 +40,26 @@ class Plugin(unittest.TestCase):
             return f.read().split()
 
     def fixture(self, text):
-        with open(os.path.join(self.shm, 'fixture.txt'), 'w') as f:
+        with open(os.path.join(self.shm, 'fixture.txt'), 'w', encoding='latin-1') as f:
             f.write(text)
 
     def test_init_blank_and_timer(self):
         m = self.run_app()
-        self.assertEqual(m['70'], 'Антифриз')
-        self.assertEqual(m['91'], 'DPF')
-        self.assertEqual(m['50'], '–')
-        self.assertEqual(m['68'], '–')
-        self.assertIn('Чакам', m['49'])
+        self.assertNotIn('70', m)                            # the captions come from the text file
+        self.assertTrue(all(ord(c) < 256 for v in m.values() for c in v))   # the HMI reads Latin-1
+        self.assertEqual(m['50'], '-')
+        self.assertEqual(m['68'], '-')
+        self.assertEqual(m['49'], '...')
         self.assertEqual(m['page'], '0 timers=1')
         self.assertIsNone(self.want())                       # nothing on screen: nobody asked
 
     def test_page_shown_reads_and_hidden_stops(self):
-        self.fixture('50=44 °C\n52=780 rpm\n60=20,5 g\n49=Данни на живо през MOST\n')
+        self.fixture('50=44 \xb0C\n52=780 rpm\n60=20,5 g\n49=Live \xb7 MOST\n')
         m = self.run_app('v101=1', 'F', 't', 't')
-        self.assertEqual(m['50'], '44 °C')
+        self.assertEqual(m['50'], '44 \xb0C')
         self.assertEqual(m['52'], '780 rpm')
-        self.assertEqual(m['60'], '–')                       # the other page's models are left alone
-        self.assertEqual(m['49'], 'Данни на живо през MOST')
+        self.assertEqual(m['60'], '-')                       # the other page's models are left alone
+        self.assertEqual(m['49'], 'Live \xb7 MOST')
         self.assertEqual(m['page'], '1 timers=3')            # each tick posts the next one
         w = self.want()
         self.assertEqual(w[1], '1')
@@ -67,18 +68,18 @@ class Plugin(unittest.TestCase):
         self.assertIsNone(self.want())                       # hidden: the request is gone
 
     def test_dpf_by_menu_pick(self):
-        self.fixture('60=20,5 g\n62=не тече\n50=99 °C\n')
+        self.fixture('60=20,5 g\n62=OFF\n50=99 \xb0C\n')
         m = self.run_app('a32', 'F', 't')
         self.assertEqual(m['60'], '20,5 g')
-        self.assertEqual(m['62'], 'не тече')
-        self.assertEqual(m['50'], '–')
+        self.assertEqual(m['62'], 'OFF')
+        self.assertEqual(m['50'], '-')
         self.assertEqual(self.want()[1], '2')
 
     def test_shown_page_clears_old_numbers(self):
         with open(os.path.join(self.shm, 'b47mon.txt'), 'w') as f:
-            f.write('50=1 °C\n')
+            f.write('50=1 C\n')
         m = self.run_app('v101=1', 't')
-        self.assertEqual(m['50'], '–')                       # deleted on open, the collector writes new ones
+        self.assertEqual(m['50'], '-')                       # deleted on open, the collector writes new ones
 
 
 class Layout(unittest.TestCase):
@@ -97,14 +98,22 @@ class Layout(unittest.TestCase):
         self.assertIn('B47Mon_ALL_Texts.zip', text(os.path.join(BUILD, 'B47Mon.manifest')))
 
     def test_ids_agree(self):
-        models = {int(m.get('id')) for m in self.app.iter('raDataModel')}
+        models = {int(m.get('id')) for m in list(self.app.iter('raDataModel')) + list(self.app.iter('textIdModel'))}
         values = set(range(50, 59)) | set(range(60, 69))
         captions = {m + 20 for m in values} | {90, 91}
-        self.assertEqual(models, {49} | values | captions)
+        self.assertEqual(models, {49} | values | captions | {10, 11, 12})
         collector = {int(m) for m in re.findall(r'\{ \d, (\d+), 0x', self.mon)}
         self.assertEqual(collector, values)
-        self.assertEqual({int(m) for m in re.findall(r'\{ (\d\d), "', self.src)}, captions)
         texts = {int(m.get('id')) for m in self.app.iter('textIdModel')}
+        self.assertEqual(texts, captions | {10, 11, 12})
+        rich = {int(m.get('id')) for m in self.app.iter('raDataModel')}
+        self.assertEqual(rich, {49} | values)
+        with zipfile.ZipFile(os.path.join(BUILD, 'KombiMenu_ALL_Texts.zip')) as z:
+            bg = dict(l.split('=', 1) for l in z.read('bg.txt').decode('utf-8').split('\n') if l)
+        for t in self.app.iter('textIdModel'):
+            self.assertIn(t.get('textId'), bg)
+        self.assertEqual(bg['30'], 'Антифриз')
+        self.assertEqual(bg['48'], 'Катализатор')
         for e in list(self.app.iter('hmiState')) + [self.app, self.app.find('entryButton')]:
             self.assertIn(int(e.get('textModel') or e.get('model')), texts)
         states = {int(s.get('id')) for s in self.app.iter('hmiState')}

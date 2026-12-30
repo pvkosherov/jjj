@@ -238,24 +238,11 @@ void setText(unsigned model, const char *text) {
 #endif
 }
 
-// the captions (model = value model + 20) and the two buttons; plugin/make_b47mon.py places them
-struct Caption {
-  unsigned model;
-  const char *text;
-};
-const Caption kCaptions[] = {
-  { 70, "Антифриз" }, { 71, "Масло" }, { 72, "Обороти" }, { 73, "Ниво на маслото" }, { 74, "Налягане на маслото" },
-  { 75, "Гориво" }, { 76, "Турбо (над атмосферното)" }, { 77, "Горивна рейка" }, { 78, "Въздух (всмукване)" },
-  { 80, "Сажди" }, { 81, "Пепел" }, { 82, "Регенерация" }, { 83, "Преди DPF" }, { 84, "Разлика в налягането" },
-  { 85, "От последната регенерация" }, { 86, "Брой регенерации" }, { 87, "Ресурс на филтъра" }, { 88, "Катализатор" },
-  { 90, "Двигател" }, { 91, "DPF" },
-};
-
 void blankPage(int page) {
   unsigned from = page == 1 ? 50 : 60;
   for (unsigned m = from; m < from + 9; m++)
-    setText(m, "–");
-  setText(kStatusModel, "Чакам данни от двигателя…");
+    setText(m, "-");
+  setText(kStatusModel, "...");  // ASCII / Latin-1 only: the HMI reads these as Latin-1
 }
 
 void writeWant() {
@@ -407,8 +394,6 @@ bool appOnInit(bmw::PluginApp *self) {
   g_page = 0;
   g_sawVisibility = false;
   g_generation++;
-  for (unsigned i = 0; i < sizeof kCaptions / sizeof kCaptions[0]; i++)
-    setText(kCaptions[i].model, kCaptions[i].text);
   blankPage(1);
   blankPage(2);
   postPoll();
@@ -419,7 +404,7 @@ bool appOnInit(bmw::PluginApp *self) {
 
 #ifdef KT_MENU_HOST
 // tests: init, then steps: "v101=1" visibility, "a31" action, "F" fixture.txt becomes b47mon.txt, "t" one timer tick;
-// prints the models 49..91
+// prints the models 49..68
 int main(int argc, char **argv) {
   static bmw::PluginApp app;
   memset(&app, 0, sizeof app);
@@ -447,7 +432,7 @@ int main(int argc, char **argv) {
       appInvokeDataUpdate(&app, app.timerKey, p);
     }
   }
-  for (unsigned m = 49; m < 92; m++)
+  for (unsigned m = 49; m < 69; m++)
     if (app.models[m][0])
       printf("%u=%s\n", m, app.models[m]);
   printf("page=%d timers=%d\n", g_page, app.timers);

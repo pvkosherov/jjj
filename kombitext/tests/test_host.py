@@ -350,18 +350,18 @@ class KombiTextTest(unittest.TestCase):
                      KT_RUN=shm / 'run')
         proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
         def lines():
-            return dict(l.split('=', 1) for l in (shm / 'b47mon.txt').read_text().strip().split('\n'))
+            return dict(l.split('=', 1) for l in (shm / 'b47mon.txt').read_text('latin-1').strip().split('\n'))
         time.sleep(2.5)
         m = lines()
-        self.assertEqual((m['50'], m['51'], m['52'], m['53'], m['54']), ('44 °C', '19 °C', '780 rpm', '71 mm', '–'))
-        self.assertEqual((m['56'], m['57'], m['58']), ('0,02 bar', '313 bar', '15 °C'))
-        self.assertEqual(m['49'], 'Данни на живо през MOST')
+        self.assertEqual((m['50'], m['51'], m['52'], m['53'], m['54']), ('44 \xb0C', '19 \xb0C', '780 rpm', '71 mm', '-'))
+        self.assertEqual((m['56'], m['57'], m['58']), ('0,02 bar', '313 bar', '15 \xb0C'))
+        self.assertEqual(m['49'], 'Live \xb7 MOST')
         self.assertNotIn('60', m)
         want.write_text('2 2\n')
         time.sleep(2.5)
         m = lines()
-        self.assertEqual((m['60'], m['61'], m['62'], m['63'], m['64']), ('20,5 g', '61,7 g', 'не тече', '136 °C', '3 mbar'))
-        self.assertEqual((m['65'], m['66'], m['67'], m['68']), ('1012 km', '833', '54000 km', '–'))
+        self.assertEqual((m['60'], m['61'], m['62'], m['63'], m['64']), ('20,5 g', '61,7 g', 'OFF', '136 \xb0C', '3 mbar'))
+        self.assertEqual((m['65'], m['66'], m['67'], m['68']), ('1012 km', '833', '54000 km', '-'))
         (shm / 'run').write_text('1')                     # the engine takes the pages over
         out, _ = proc.communicate(timeout=20)
         self.assertEqual(proc.returncode, 0, out)
@@ -379,7 +379,7 @@ class KombiTextTest(unittest.TestCase):
         (shm / 'clock').write_text('109')                 # the counter has not moved for 9 s
         out, _ = proc.communicate(timeout=20)
         self.assertIn('никой не гледа', out)
-        self.assertIn('50=44 °C', (shm / 'b47mon.txt').read_text())
+        self.assertIn('50=44 \xb0C', (shm / 'b47mon.txt').read_text('latin-1'))
 
     def test_engine_serves_the_pages(self):
         g = FakeGateway({0x05: [123]})
@@ -395,7 +395,7 @@ class KombiTextTest(unittest.TestCase):
         proc.communicate(timeout=20)
         g.close()
         self.assertIn(b'\x22\x46\x1b', g.requests)       # asked the DDE for the page (HSFZ here)
-        self.assertIn('50=–', (shm / 'b47mon.txt').read_text())   # the fake gateway refuses: a dash
+        self.assertIn('50=-', (shm / 'b47mon.txt').read_text('latin-1'))   # the fake gateway refuses: a dash
 
     def test_engine_leaves_when_gateway_goes(self):
         g = self.gw({0x05: [122]})

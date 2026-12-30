@@ -14,6 +14,9 @@
 //   KT_MODE=engine    serves the pages as well, between its KOMBI readings (one process on the MOST tunnel)
 
 const u32 kStaleMs = 8000;
+// the HMI reads a Richtext model's char string as Latin-1 (UTF-8 Cyrillic came out as "Ð..." in the car): only ASCII and
+// Latin-1 here; the Bulgarian captions come from the text file (KombiMenu_ALL_Texts.zip)
+const char kDegC[] = " \xb0" "C";
 
 // wall-clock milliseconds (whole seconds: QNX libc's time()); the readings take real time, a loop counter would drift
 u32 clockMs() {
@@ -122,11 +125,11 @@ bool readingText(Hsfz &g, const Reading &r, char *o, u32 cap) {
   switch (r.kind) {
     case kCool:
       putInt(v, (int)((raw + 50) / 100) - 100);
-      unit = " °C";
+      unit = kDegC;
       break;
     case kOilT:
       putInt(v, (int)((raw * 5417u + 500000u) / 1000000u) - 100);
-      unit = " °C";
+      unit = kDegC;
       break;
     case kRpm:
       putInt(v, (int)((raw * 3000u / 32767u + 5u) / 10u * 10u));
@@ -144,7 +147,7 @@ bool readingText(Hsfz &g, const Reading &r, char *o, u32 cap) {
       break;
     case kFuelT:
       putInt(v, (int)((raw + 50) / 100) - 50);
-      unit = " °C";
+      unit = kDegC;
       break;
     case kBoost: {
       u8 a[4];
@@ -161,7 +164,7 @@ bool readingText(Hsfz &g, const Reading &r, char *o, u32 cap) {
       break;
     case kTenthK:
       putInt(v, ((int)raw - 2731) / 10);
-      unit = " °C";
+      unit = kDegC;
       break;
     case kGrams:
       putTenths(v, (int)((raw * 15259u + 50000u) / 100000u));
@@ -169,14 +172,14 @@ bool readingText(Hsfz &g, const Reading &r, char *o, u32 cap) {
       break;
     case kExhT:
       putInt(v, (int)((raw * 31281u + 500000u) / 1000000u) - 50);
-      unit = " °C";
+      unit = kDegC;
       break;
     case kDp:
       putInt(v, (int)((raw * 45777u + 500000u) / 1000000u) - 1000);
       unit = " mbar";
       break;
     case kRegen:
-      cpy(v, sizeof v, d[0] & 1 ? "ТЕЧЕ" : "не тече", 0xffff);
+      cpy(v, sizeof v, d[0] & 1 ? "ON" : "OFF", 0xffff);
       break;
     case kKm1000:
       if (n < 4)
@@ -262,7 +265,7 @@ bool monitorTick(Hsfz &g, u32 now) {
     if (readingText(g, r, v, sizeof v))
       got++;
     else
-      cpy(v, sizeof v, "–", 0xffff);
+      cpy(v, sizeof v, "-", 0xffff);
     char id[12];
     putInt(id, (int)r.model);
     k = append(text, k, sizeof text, id);
@@ -271,7 +274,7 @@ bool monitorTick(Hsfz &g, u32 now) {
     k = append(text, k, sizeof text, "\n");
   }
   k = append(text, k, sizeof text, "49=");
-  k = append(text, k, sizeof text, got ? "Данни на живо през " : "Двигателят не отговаря · ");
+  k = append(text, k, sizeof text, got ? "Live \xb7 " : "No answer \xb7 ");
   k = append(text, k, sizeof text, g.where);
   k = append(text, k, sizeof text, "\n");
   char tmp[128], fin[128];
@@ -299,7 +302,7 @@ int runMonitor() {
     shmPath(fin, sizeof fin, "b47mon.txt");
     int fd = open(fin, kOpenWrite, 0644);
     if (fd >= 0) {
-      const char *t = "49=Няма връзка с двигателя\n";
+      const char *t = "49=No connection to the engine\n";
       write(fd, t, len(t));  // the page shows why
       close(fd);
     }
