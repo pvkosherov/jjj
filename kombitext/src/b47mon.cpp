@@ -185,6 +185,12 @@ const char *shmDir() {
 #endif
   return "/dev/shmem";
 }
+unsigned len(const char *s) {
+  unsigned n = 0;
+  while (s[n])
+    n++;
+  return n;
+}
 void join(char *out, unsigned cap, const char *a, const char *b, const char *c = "") {
   const char *parts[3] = { a, b, c };
   unsigned k = 0;
@@ -238,6 +244,28 @@ void setText(unsigned model, const char *text) {
 #endif
 }
 
+// /dev/shmem/b47mon.plugin.log: what the HMI tells the plugin (kombitext.sh mon shows it); at most ~200 lines
+unsigned g_logLines;
+void logLine(const char *a, unsigned n = 0xffffffffu) {
+  if (g_logLines >= 200)
+    return;
+  g_logLines++;
+  char p[96], line[96];
+  shm(p, sizeof p, "b47mon.plugin.log");
+  join(line, sizeof line, a, "");
+  unsigned k = len(line);
+  if (n != 0xffffffffu && k + 14 < sizeof line) {
+    line[k++] = ' ';
+    k += putUnsigned(line + k, n);
+  }
+  line[k++] = '\n';
+  int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0644);
+  if (fd < 0)
+    return;
+  write(fd, line, k);
+  close(fd);
+}
+
 void blankPage(int page) {
   unsigned from = page == 1 ? 50 : 60;
   for (unsigned m = from; m < from + 9; m++)
@@ -254,12 +282,16 @@ void writeWant() {
   line[k++] = (char)('0' + g_page);
   line[k++] = '\n';
   int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-  if (fd < 0)
+  if (fd < 0) {
+    logLine("cannot write b47mon.want.tmp");
     return;
+  }
   bool ok = write(fd, line, k) == (long)k;
   close(fd);
   if (ok && rename(tmp, p) == 0)
     g_wantWritten = true;
+  else
+    logLine("cannot rename b47mon.want");
 }
 
 // b47mon.txt into the models: "<model>=<text>" lines; only the visible page's models (and the status line)
@@ -319,6 +351,8 @@ void postPoll() {
 
 void tick() {
   g_ticks++;
+  if (g_ticks <= 3 || g_ticks % 240 == 0)
+    logLine("tick", g_ticks);
   if (!g_sawVisibility && g_page && g_ticks > g_pickedUntil)
     g_page = 0;  // no visibility events: after a while the readings stop by themselves
   if (g_page) {
@@ -335,12 +369,14 @@ void tick() {
 void showPage(int page) {
   if (page == g_page)
     return;
+  logLine("page", (unsigned)page);
   g_page = page;
   if (page) {
     char p[96];
     shm(p, sizeof p, "b47mon.txt");
     unlink(p);  // no old numbers: the collector writes new ones within about a second
     blankPage(page);
+    setText(kStatusModel, page == 1 ? "... (1)" : "... (2)");  // on screen: the page event came, no data yet
     writeWant();
   }
 }
@@ -348,8 +384,11 @@ void showPage(int page) {
 template <int Page>
 bool onVisibility(void *, const bmw::Parcel &event) {
   bool shown = false;
-  if (!event.readBool(shown))
+  if (!event.readBool(shown)) {
+    logLine("visibility without a bool, page", (unsigned)Page);
     return false;
+  }
+  logLine(shown ? "visible, page" : "hidden, page", (unsigned)Page);
   g_sawVisibility = true;
   if (shown)
     showPage(Page);
@@ -360,6 +399,7 @@ bool onVisibility(void *, const bmw::Parcel &event) {
 template <int Page>
 bool onPick(void *, const bmw::Parcel &) {  // the menu button: counts until a visibility event says otherwise
   g_pickedUntil = g_ticks + 2 * 600;        // 10 minutes
+  logLine("button, page", (unsigned)Page);
   showPage(Page);
   return true;
 }
@@ -397,6 +437,7 @@ bool appOnInit(bmw::PluginApp *self) {
   blankPage(1);
   blankPage(2);
   postPoll();
+  logLine(ok ? "onInit ok" : "onInit: base failed");
   return ok;
 }
 
@@ -452,6 +493,7 @@ extern "C" void *B47Mon_create(bmw::IDispatcher &disp, const char *name, const b
   g_vtbl[2 + kSlotOnInit] = reinterpret_cast<void *>(&appOnInit);
   g_vtbl[2 + kSlotInvokeDataUpdate] = reinterpret_cast<void *>(&appInvokeDataUpdate);
   *reinterpret_cast<void ***>(obj) = g_vtbl + 2;
+  logLine("create ok");
   return obj;
 }
 extern "C" void B47Mon_destroy(void *app) {

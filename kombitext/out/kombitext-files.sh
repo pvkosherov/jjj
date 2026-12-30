@@ -273,7 +273,9 @@ case "$1" in
                mon_running && echo "Четенето за страниците върви (отделно)." || { is_running && echo "Четенето за страниците е в engine." || echo "Четенето за страниците не върви."; }
                [ -f "$SHM/b47mon.want" ] && echo "Страница на екрана: $(cat "$SHM/b47mon.want")"
                echo "--- последните стойности:"; cat "$SHM/b47mon.txt" 2> /dev/null
-               echo "--- лог:"; cat "$MLOG" 2> /dev/null ;;
+               echo "--- лог:"; cat "$MLOG" 2> /dev/null
+               echo "--- плъгинът:"; tail -n 25 "$SHM/b47mon.plugin.log" 2> /dev/null
+               echo "--- пазачът:"; tail -n 8 "$SHM/kombitext.boot.log" 2> /dev/null ;;
         esac ;;
     monitor)
         is_running && exit 0          # engine чете и за страниците
