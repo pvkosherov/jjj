@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Writes the "B47 Монитор" plugin's description (src/b47mon.cpp has the logic; src/monitor.h the readings; the ids must agree):
-  B47Mon.xml       My Vehicle -> B47 Монитор -> Двигател / DPF, full-screen pages of labels for a 1280 x 480 screen (G31)
+  B47Mon.xml       My Vehicle -> B47 Монитор -> Двигател / DPF / Турбо / Впръскване / Акумулатор / Скоростна кутия, full-screen pages of labels for a 1280 x 480 screen (G31)
   B47Mon.manifest  the plugin entry
-  the titles (entry, pages) are text ids 21..23 of KombiMenu_ALL_Texts.zip (make_menu.py writes them; kombitext.sh mon on
+  the titles (entry, pages) are text ids 21..27 of KombiMenu_ALL_Texts.zip (make_menu.py writes them; kombitext.sh mon on
   copies the zip in as B47Mon_ALL_Texts.zip)
 The captions and button texts are textIdModels from the same text file: the HMI shows a Richtext model's string as
 Latin-1, so the values (src/monitor.h) are ASCII / Latin-1 and every Bulgarian word comes from the text file. The layout (property 20 x, 21 y, 9 width, 10 height) follows iDriveDeck 0.8.1's DPFDeck.xml (MIT).
@@ -10,26 +10,63 @@ Usage: make_b47mon.py <out dir>"""
 import os, sys
 
 TITLE = 'B47 Монитор'
-# (state, title, pick action, [(model, label)] in rows of three)
+# (page, title, english state text, [labels]); page p's state is 100 + p, its button's raAction 30 + p, cell i's value model
+# 40 + 10 p + i (src/monitor.h kReadings), its caption model and text id the value's + 100. A label starting with "*"
+# takes a whole row (the gearbox's clutches A..E).
 PAGES = [
-    (101, 'Двигател', 31, [(50, 'Антифриз'), (51, 'Масло'), (52, 'Обороти'),
-                          (53, 'Ниво на маслото'), (54, 'Налягане масло'), (55, 'Гориво'),
-                          (56, 'Турбо'), (57, 'Горивна рейка'), (58, 'Всмукан въздух')]),
-    (102, 'DPF', 32, [(60, 'Сажди'), (61, 'Пепел'), (62, 'Регенерация'),
-                      (63, 'Преди DPF'), (64, 'Разлика налягане'), (65, 'От регенерация'),
-                      (66, 'Регенерации'), (67, 'Ресурс DPF'), (68, 'Катализатор')]),
+    (1, 'Двигател', 'Engine', ['Антифриз', 'Масло', 'Обороти', 'Ниво на маслото', 'Налягане масло', 'Гориво',
+                              'Турбо', 'Горивна рейка', 'Всмукан въздух']),
+    (2, 'DPF', 'DPF', ['Сажди', 'Пепел', 'Регенерация', 'Преди DPF', 'Разлика налягане', 'От регенерация',
+                       'Регенерации', 'Ресурс DPF', 'Катализатор']),
+    (3, 'Турбо', 'Turbo', ['Налягане (над атм.)', 'Желано (над атм.)', 'Турбина', 'Въздушна маса',
+                           'След интеркулера', 'Всмукан въздух', 'Абсолютно', 'Атмосферно', 'Обороти']),
+    (4, 'Впръскване', 'Injection', ['Горивна рейка', 'Желано в рейката', 'Впръскано', 'Цилиндър 1', 'Цилиндър 2',
+                                    'Цилиндър 3', 'Цилиндър 4', 'Гориво', 'Среден разход']),
+    (5, 'Акумулатор', 'Battery', ['Заряд', 'Напрежение', 'Напрежение DDE', 'Акумулатор', 'Генератор',
+                                  'Навън']),
+    (6, 'Скоростна кутия', 'Gearbox', ['Масло на кутията', '*Пълнене на съединителите A-E',
+                                       '*Бързо пълнене A-E']),
 ]
 STATUS = 49
-CAPTION = 20      # a value model's caption is model + CAPTION (70..78, 80..88)
-BUTTONS = {31: 90, 32: 91}
-TEXTS = {21: TITLE, 22: PAGES[0][1], 23: PAGES[1][1]}   # in KombiMenu_ALL_Texts.zip (make_menu.py adds them)
-# the captions: text id = caption model - 40 (30..38, 40..48); the buttons: the page titles 22, 23
-for _p in PAGES:
-    TEXTS.update({m + CAPTION - 40: label for m, label in _p[3]})
-TEXT_MODELS = {10: 21, 11: 22, 12: 23, **{m: m - 40 for m in list(range(70, 79)) + list(range(80, 89))}, 90: 22, 91: 23}
+CAPTION = 100
+
+
+def value_model(page, i):
+    return 40 + 10 * page + i
+
+
+TEXTS = {21: TITLE}   # in KombiMenu_ALL_Texts.zip (make_menu.py adds them)
+TEXT_MODELS = {10: 21}
+for _page, _title, _, _labels in PAGES:
+    TEXTS[21 + _page] = _title
+    TEXT_MODELS[10 + _page] = 21 + _page       # the page's title
+    TEXT_MODELS[300 + _page] = 21 + _page      # its button
+    for _i, _label in enumerate(_labels):
+        _m = value_model(_page, _i) + CAPTION
+        TEXTS[_m] = _label.lstrip('*')
+        TEXT_MODELS[_m] = _m
 COLS = [54, 440, 826]
 ROWS = [(76, 123), (208, 255), (340, 387)]
 CARD_W = 342
+WIDE_W = 1114
+
+
+def cells(labels):
+    """(x, caption y, value y, width) of each label: three to a row, a "*" label a row of its own"""
+    out, col, row = [], 0, 0
+    for label in labels:
+        if label.startswith('*'):
+            if col:
+                row, col = row + 1, 0
+            out.append((COLS[0], ROWS[row][0], ROWS[row][1], WIDE_W))
+            row += 1
+            continue
+        out.append((COLS[col], ROWS[row][0], ROWS[row][1], CARD_W))
+        col += 1
+        if col == 3:
+            row, col = row + 1, 0
+    assert row <= len(ROWS) and (row < len(ROWS) or col == 0), 'too many cells'
+    return out
 
 
 def props(x, y, w, h):
@@ -49,35 +86,36 @@ def xml():
          '    <entryButton id="1" action="10" model="10" text="B47" />',
          '    <actions>',
          '      <hmiAction id="10" target="100" />']
-    for state, _, pick, _ in PAGES:
-        o += ['      <combinedAction id="%d">' % (1000 + pick),
+    for page, _, _, _ in PAGES:
+        o += ['      <combinedAction id="%d">' % (1030 + page),
               '        <actions>',
-              '          <raAction id="%d" />' % pick,
-              '          <hmiAction id="%d" target="%d" />' % (2000 + pick, state),
+              '          <raAction id="%d" />' % (30 + page),
+              '          <hmiAction id="%d" target="%d" />' % (2030 + page, 100 + page),
               '        </actions>',
               '      </combinedAction>']
     o += ['    </actions>', '    <models>']
     o += ['      <textIdModel id="%d" textId="%d"><synonyms/></textIdModel>' % kv for kv in sorted(TEXT_MODELS.items())]
     rich = [STATUS]
-    for _, _, _, cells in PAGES:
-        rich += [m for m, _ in cells]
+    for page, _, _, labels in PAGES:
+        rich += [value_model(page, i) for i in range(len(labels))]
     o += ['      <raDataModel id="%d" modelType="Richtext" />' % m for m in rich]
     o += ['    </models>', '    <hmiStates>',
           '      <hmiState id="100" text="B47" textModel="10">', '        <components>']
-    for i, (state, title, pick, _) in enumerate(PAGES):
-        o.append('          <button id="%d" action="%d" text="" model="%d" />' % (110 + i, 1000 + pick, BUTTONS[pick]))
+    for page, _, _, _ in PAGES:
+        o.append('          <button id="%d" action="%d" text="" model="%d" />' % (110 + page, 1030 + page, 300 + page))
     o += ['        </components>', '      </hmiState>']
-    for k, (state, title, _, cells) in enumerate(PAGES):
-        o += ['      <hmiState id="%d" parentId="100" text="%s" textModel="%d">' % (state, 'Engine DPF'.split()[k], 11 + k),
+    for page, _, english, labels in PAGES:
+        state = 100 + page
+        o += ['      <hmiState id="%d" parentId="100" text="%s" textModel="%d">' % (state, english, 10 + page),
               '        <components>',
               '          <label id="%d" model="%d">' % (state * 10, STATUS)]
         o += props(54, 18, 1114, 40) + ['          </label>']
-        for i, (model, label) in enumerate(cells):
-            x, (ly, vy) = COLS[i % 3], ROWS[i // 3]
+        for i, (x, ly, vy, w) in enumerate(cells(labels)):
+            model = value_model(page, i)
             o.append('          <label id="%d" model="%d">' % (state * 100 + i, model + CAPTION))
-            o += props(x, ly, CARD_W, 45) + ['          </label>']
+            o += props(x, ly, w, 45) + ['          </label>']
             o.append('          <label id="%d" model="%d">' % (state * 100 + 50 + i, model))
-            o += props(x, vy, CARD_W, 60) + ['          </label>']
+            o += props(x, vy, w, 60) + ['          </label>']
         o += ['        </components>', '      </hmiState>']
     o += ['    </hmiStates>', '  </pluginApp>', '</pluginApps>', '']
     return '\n'.join(o)

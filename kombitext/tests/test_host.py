@@ -367,6 +367,44 @@ class KombiTextTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, out)
         self.assertIn('engine поема', out)
 
+    def test_monitor_turbo_injection_battery_gearbox(self):
+        # the figures NBTmonitor's tests use (a B47 at idle, apps/dpf/reader/test_list_host.hpp), the gearbox's made up
+        shm = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        want = shm / 'b47mon.want'
+        want.write_text('1 3\n')
+        raw = ';'.join('22%s=62%s%s' % (d, d, v) for d, v in (
+            ('4841', '1A0F'), ('4CF0', '8105'), ('42C8', '2BBB'), ('4D67', '1CB3'), ('47DC', '01B3'), ('4843', '39D6'),
+            ('4846', '0C5F'), ('427F', '2147'), ('4748', '1ADE'), ('4715', '1B4E'), ('45D4', '86BD'), ('5591', '7F78'),
+            ('5592', '807E'), ('5593', '7FEE'), ('5594', '8012'), ('44D6', '0024'), ('43C2', 'B6'), ('4200', '83B6'),
+            ('428C', '1C6A'), ('4290', '1B'), ('50A6', '0B05'), ('DA12', '007F'), ('413A', '00A80028FFEF00720053'),
+            ('4140', '0027002400150019001E'))) + ';0142=4142393C'
+        e = self.env(KT_MODE='monitor', KT_SHM=shm, KT_GW='127.0.0.1', KT_GW_PORT='1', KT_FAKE_MOST='up', KT_FAKE_RAW=raw,
+                     KT_RUN=shm / 'run')
+        proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
+        def page(n, first):
+            want.write_text('%d %d\n' % (n + 10, n))
+            for _ in range(30):
+                time.sleep(0.5)
+                m = dict(l.split('=', 1) for l in (shm / 'b47mon.txt').read_text('latin-1').strip().split('\n') if '=' in l)
+                if str(first) in m:
+                    return m
+            self.fail('page %d not read' % n)
+        m = page(3, 70)
+        self.assertEqual([m[str(i)] for i in range(70, 79)],
+                         ['0,01 bar', '0,01 bar', '28,0 krpm', '43,5 kg/h', '48 \xb0C', '43 \xb0C', '1017 mbar', '1007 mbar',
+                          '780 rpm'])
+        m = page(4, 80)
+        self.assertEqual([m[str(i)] for i in range(80, 89)],
+                         ['315 bar', '320 bar', '5,3 mg', '-0,42 mg', '+0,38 mg', '-0,06 mg', '+0,05 mg', '-', '1,8 l/100km'])
+        m = page(5, 90)
+        self.assertEqual([m[str(i)] for i in range(90, 96)],
+                         ['55 %', '14,65 V', '13,12 V', '17 \xb0C', '27 A', '9 \xb0C'])
+        m = page(6, 100)
+        self.assertEqual([m[str(i)] for i in range(100, 103)],
+                         ['79 \xb0C', 'A 168   B 40   C -17   D 114   E 83  mbar', 'A 39   B 36   C 21   D 25   E 30  ms'])
+        (shm / 'run').write_text('1')
+        proc.communicate(timeout=20)
+
     def test_monitor_leaves_when_nobody_looks(self):
         shm = Path(tempfile.mkdtemp(dir=self.tmp.name))
         (shm / 'b47mon.want').write_text('7 1\n')

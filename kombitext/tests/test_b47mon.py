@@ -45,7 +45,7 @@ class Plugin(unittest.TestCase):
 
     def test_init_blank_and_timer(self):
         m = self.run_app()
-        self.assertNotIn('70', m)                            # the captions come from the text file
+        self.assertNotIn('96', m)                            # only the declared models
         self.assertTrue(all(ord(c) < 256 for v in m.values() for c in v))   # the HMI reads Latin-1
         self.assertEqual(m['50'], '-')
         self.assertEqual(m['68'], '-')
@@ -82,6 +82,16 @@ class Plugin(unittest.TestCase):
         self.assertEqual(m['50'], '-')                       # deleted on open, the collector writes new ones
 
 
+    def test_other_pages(self):
+        for page, first, n in ((3, 70, 9), (5, 90, 6), (6, 100, 3)):
+            m = self.run_app('a%d' % (30 + page))
+            self.assertEqual(m['page'], '%d timers=1' % page)
+            self.assertEqual(m['49'], '... (%d)' % page)
+            self.assertEqual([m[str(first + i)] for i in range(n)], ['-'] * n)
+            self.assertNotIn(str(first + n), m)
+            self.assertEqual(self.want()[1], str(page))
+
+
 class Layout(unittest.TestCase):
     def setUp(self):
         self.app = ET.parse(os.path.join(BUILD, 'B47Mon.xml')).getroot().find('pluginApp')
@@ -98,44 +108,49 @@ class Layout(unittest.TestCase):
         self.assertIn('B47Mon_ALL_Texts.zip', text(os.path.join(BUILD, 'B47Mon.manifest')))
 
     def test_ids_agree(self):
-        models = {int(m.get('id')) for m in list(self.app.iter('raDataModel')) + list(self.app.iter('textIdModel'))}
-        values = set(range(50, 59)) | set(range(60, 69))
-        captions = {m + 20 for m in values} | {90, 91}
-        self.assertEqual(models, {49} | values | captions | {10, 11, 12})
+        cells = {1: 9, 2: 9, 3: 9, 4: 9, 5: 6, 6: 3}       # kCells in b47mon.cpp
+        self.assertIn('kCells[kPages + 1] = { 0, 9, 9, 9, 9, 6, 3 }', self.src)
+        values = {40 + 10 * p + i for p, n in cells.items() for i in range(n)}
+        captions = {m + 100 for m in values}
+        titles = {10} | {10 + p for p in cells} | {300 + p for p in cells}
+        rich = {int(m.get('id')) for m in self.app.iter('raDataModel')}
+        texts = {int(m.get('id')) for m in self.app.iter('textIdModel')}
+        self.assertEqual(rich, {49} | values)
+        self.assertEqual(texts, captions | titles)
         collector = {int(m) for m in re.findall(r'\{ \d, (\d+), 0x', self.mon)}
         self.assertEqual(collector, values)
-        texts = {int(m.get('id')) for m in self.app.iter('textIdModel')}
-        self.assertEqual(texts, captions | {10, 11, 12})
-        rich = {int(m.get('id')) for m in self.app.iter('raDataModel')}
-        self.assertEqual(rich, {49} | values)
         with zipfile.ZipFile(os.path.join(BUILD, 'KombiMenu_ALL_Texts.zip')) as z:
             bg = dict(l.split('=', 1) for l in z.read('bg.txt').decode('utf-8').split('\n') if l)
         for t in self.app.iter('textIdModel'):
             self.assertIn(t.get('textId'), bg)
-        self.assertEqual(bg['30'], 'Антифриз')
-        self.assertEqual(bg['48'], 'Катализатор')
+        self.assertEqual((bg['150'], bg['168'], bg['27']), ('Антифриз', 'Катализатор', 'Скоростна кутия'))
+        self.assertEqual(bg['201'], 'Пълнене на съединителите A-E')
         for e in list(self.app.iter('hmiState')) + [self.app, self.app.find('entryButton')]:
             self.assertIn(int(e.get('textModel') or e.get('model')), texts)
         states = {int(s.get('id')) for s in self.app.iter('hmiState')}
-        self.assertEqual(states, {100, 101, 102})
-        for st in (101, 102):
-            self.assertIn('addHandler(%du, 11u' % st, self.src)
+        self.assertEqual(states, {100} | {100 + p for p in cells})
+        self.assertIn('addHandler(100u + (unsigned)p, 11u, d)', self.src)
+        self.assertIn('addHandler(30u + (unsigned)p, d)', self.src)
         ra = {int(a.get('id')) for a in self.app.iter('raAction')}
-        self.assertEqual(ra, {31, 32})
-        for a in ra:
-            self.assertIn('addHandler(%du, d)' % a, self.src)
+        self.assertEqual(ra, {30 + p for p in cells})
         actions = {int(a.get('id')) for a in self.app.find('actions')}
         for b in self.app.iter('button'):
             self.assertIn(int(b.get('action')), actions)
+        models = rich | texts
         for lbl in self.app.iter('label'):
-            if lbl.get('model'):
-                self.assertIn(int(lbl.get('model')), models)
+            self.assertIn(int(lbl.get('model')), models)
 
     def test_labels_on_screen(self):
-        for lbl in self.app.iter('label'):
-            p = {int(x.get('id')): int(x.get('value')) for x in lbl.iter('property')}
-            self.assertLessEqual(p[20] + p[9], 1280)
-            self.assertLessEqual(p[21] + p[10], 480)
+        for st in self.app.iter('hmiState'):
+            boxes = []
+            for lbl in st.iter('label'):
+                p = {int(x.get('id')): int(x.get('value')) for x in lbl.iter('property')}
+                self.assertLessEqual(p[20] + p[9], 1280)
+                self.assertLessEqual(p[21] + p[10], 480)
+                boxes.append((p[20], p[21], p[20] + p[9], p[21] + p[10]))
+            for i, a in enumerate(boxes):           # no two labels overlap
+                for b in boxes[i + 1:]:
+                    self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3], (st.get('id'), a, b))
 
 
 if __name__ == '__main__':

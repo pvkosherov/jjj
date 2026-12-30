@@ -12,7 +12,8 @@
 // Parcel с bool) са по iDriveDeck 0.8.1 (MIT, https://github.com/inotbarnacle/iDriveDeck, source/native/sdk/bmw_list.h и
 // src/plugins/dpf_deck.cpp). Страниците: plugin/make_b47mon.py (B47Mon.xml).
 //
-// Страници / модели: 101 Двигател (50..58), 102 DPF (60..68), 49 ред за състоянието. Действия: 31 / 32 = избрана страница.
+// Страници: 101..106 (Двигател, DPF, Турбо, Впръскване, Акумулатор, Скоростна кутия); стойностите на страница p са модели
+// 40 + 10 p + i (kCells[p] на брой), 49 ред за състоянието. Действия 31..36 = избрана страница.
 #ifdef KT_MENU_HOST
 #include <fcntl.h>
 #include <stdio.h>
@@ -221,6 +222,14 @@ unsigned putUnsigned(char *o, unsigned v) {
 }
 
 // ---- the page state -----------------------------------------------------------------------------------------------------------
+// the pages: how many value models each has (plugin/make_b47mon.py PAGES, src/monitor.h kReadings)
+const int kPages = 6;
+const unsigned kCells[kPages + 1] = { 0, 9, 9, 9, 9, 6, 3 };
+enum { kMaxModel = 110 };
+unsigned firstModel(int page) {
+  return 40 + 10 * (unsigned)page;
+}
+
 bmw::PluginApp *g_app;
 #ifndef KT_MENU_HOST
 void *g_vtbl[2 + kVtblSlots];
@@ -231,10 +240,10 @@ int g_page;               // 1 engine, 2 DPF, 0 none on screen
 bool g_sawVisibility;     // the HMI sends visibility events: they decide
 unsigned g_pickedUntil;   // without them: the page picked in the menu counts for a while (ticks)
 bool g_wantWritten;
-char g_shown[128][64];    // what each model shows now (only changes go to the HMI)
+char g_shown[kMaxModel][64];    // what each model shows now (only changes go to the HMI)
 
 void setText(unsigned model, const char *text) {
-  if (model >= 128 || same(g_shown[model], text))
+  if (model >= kMaxModel || same(g_shown[model], text))
     return;
   join(g_shown[model], sizeof g_shown[model], text, "");
 #ifdef KT_MENU_HOST
@@ -267,8 +276,8 @@ void logLine(const char *a, unsigned n = 0xffffffffu) {
 }
 
 void blankPage(int page) {
-  unsigned from = page == 1 ? 50 : 60;
-  for (unsigned m = from; m < from + 9; m++)
+  unsigned from = firstModel(page);
+  for (unsigned m = from; m < from + kCells[page]; m++)
     setText(m, "-");
   setText(kStatusModel, "...");  // ASCII / Latin-1 only: the HMI reads these as Latin-1
 }
@@ -309,7 +318,7 @@ void readValues() {
   while (n > 0 && b[n - 1] != '\n')  // the collector rewrites the file in place: only whole lines
     n--;
   b[n] = 0;
-  unsigned lo = g_page == 1 ? 50 : 60;
+  unsigned lo = firstModel(g_page), hi = lo + kCells[g_page];
   for (char *s = b; *s;) {
     char *e = s;
     while (*e && *e != '\n')
@@ -326,7 +335,7 @@ void readValues() {
       for (char *d = eqs + 1; d < e && k + 1 < sizeof v; d++)
         v[k++] = *d;
       v[k] = 0;
-      if (model == kStatusModel || (model >= lo && model < lo + 9))
+      if (model == kStatusModel || (model >= lo && model < hi))
         setText(model, v);
     }
     s = *e ? e + 1 : e;
@@ -378,7 +387,9 @@ void showPage(int page) {
     shm(p, sizeof p, "b47mon.txt");
     unlink(p);  // no old numbers: the collector writes new ones within about a second
     blankPage(page);
-    setText(kStatusModel, page == 1 ? "... (1)" : "... (2)");  // on screen: the page event came, no data yet
+    char wait[8] = "... (0)";
+    wait[5] = (char)('0' + page);
+    setText(kStatusModel, wait);  // on screen: the page event came, no data yet
     writeWant();
   }
 }
@@ -422,22 +433,24 @@ bool appInvokeDataUpdate(bmw::PluginApp *self, unsigned key, const bmw::Parcel &
 bool appOnInit(bmw::PluginApp *self) {
   bmw::ActionDelegate d;
   d.object = self;
-  d.stub = onVisibility<1>;
-  self->addHandler(101u, 11u, d);
-  d.stub = onVisibility<2>;
-  self->addHandler(102u, 11u, d);
-  d.stub = onPick<1>;
-  self->addHandler(31u, d);
-  d.stub = onPick<2>;
-  self->addHandler(32u, d);
+  typedef bool (*Stub)(void *, const bmw::Parcel &);
+  static const Stub shown[kPages] = { onVisibility<1>, onVisibility<2>, onVisibility<3>,
+                                      onVisibility<4>, onVisibility<5>, onVisibility<6> };
+  static const Stub picked[kPages] = { onPick<1>, onPick<2>, onPick<3>, onPick<4>, onPick<5>, onPick<6> };
+  for (int p = 1; p <= kPages; p++) {
+    d.stub = shown[p - 1];
+    self->addHandler(100u + (unsigned)p, 11u, d);  // the page's visibility
+    d.stub = picked[p - 1];
+    self->addHandler(30u + (unsigned)p, d);        // its button
+  }
   bool ok = self->onInit();  // non-virtual call = the base one
   g_app = self;
   memset(g_shown, 0, sizeof g_shown);
   g_page = 0;
   g_sawVisibility = false;
   g_generation++;
-  blankPage(1);
-  blankPage(2);
+  for (int p = 1; p <= kPages; p++)
+    blankPage(p);
   postPoll();
   logLine(ok ? "onInit ok" : "onInit: base failed");
   return ok;
@@ -447,7 +460,7 @@ bool appOnInit(bmw::PluginApp *self) {
 
 #ifdef KT_MENU_HOST
 // tests: init, then steps: "v101=1" visibility, "a31" action, "F" fixture.txt becomes b47mon.txt, "t" one timer tick;
-// prints the models 49..68
+// prints the models 49..108
 int main(int argc, char **argv) {
   static bmw::PluginApp app;
   memset(&app, 0, sizeof app);
@@ -475,7 +488,7 @@ int main(int argc, char **argv) {
       appInvokeDataUpdate(&app, app.timerKey, p);
     }
   }
-  for (unsigned m = 49; m < 69; m++)
+  for (unsigned m = 49; m < 109; m++)
     if (app.models[m][0])
       printf("%u=%s\n", m, app.models[m]);
   printf("page=%d timers=%d\n", g_page, app.timers);
