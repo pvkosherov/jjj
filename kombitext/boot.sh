@@ -8,7 +8,9 @@
 # Пазач: докато има файл autostart, на всеки 30 s проверява дали engine работи и ако не, го пуска (след сън на колата, ако
 # километражът или шлюзът още не отговарят и т.н.). Показателите са в autostart (напр. coolant,intake,volt).
 # Менюто "Километраж" (файл menu, от kombitext.sh menu on): на всеки 2 s изпълнява командите, които менюто е записало в
-# kombitext.cmd (HMI-то само не може да пуска kombitext.sh). Пазачът върви, докато има autostart или menu.
+# kombitext.cmd (HMI-то само не може да пуска kombitext.sh). "B47 Монитор" (файл mon): щом страница е на екрана
+# (b47mon.want), пуска четенето за нея (kombitext.sh monitor), ако engine не чете и за нея. Пазачът върви, докато има autostart,
+# menu или mon.
 #   kombitext.sh stop           спира до следващото пускане на мултимедията (или до engine)
 #   kombitext.sh autostart off  маха реда от start_screen.sh и файла autostart; пазачът спира до 30 s
 DD=${KT_TEST_DD:-/fs/sda1/opt/hmi/data/ID5/kombitext}   # KT_TEST_*: само за тестовете
@@ -22,7 +24,7 @@ TICK=${KT_TEST_TICK:-2}
 CMD=$D/kombitext.cmd
 log() { echo "$(date +%H:%M:%S) $*" >> $BLOG; }
 
-wanted() { [ -f $DD/autostart ] || [ -f $DD/menu ]; }
+wanted() { [ -f $DD/autostart ] || [ -f $DD/menu ] || [ -f $DD/mon ]; }
 wanted || exit 0
 if [ -f $PID ]; then                          # един пазач стига
     old=
@@ -64,6 +66,15 @@ fails=0
 left=0
 while wanted; do
     menu_cmds
+    if [ -f $DD/mon ] && [ -f $SHM/b47mon.want ]; then
+        mp=
+        [ -f $SHM/b47mon.pid ] && read -r mp < $SHM/b47mon.pid
+        case "$mp" in ''|*[!0-9]*) mp= ;; esac
+        if ! { [ -n "$mp" ] && kill -0 "$mp" 2> /dev/null; } && ! sh_ running; then
+            log "B47 Монитор: страница на екрана, пускам четенето"
+            sh_ monitor > /dev/null 2>&1
+        fi
+    fi
     if [ $left -le 0 ]; then
         left=$EVERY
         if [ -f $DD/autostart ] && [ ! -f $PAUSE ] && ! sh_ running; then
@@ -83,6 +94,6 @@ while wanted; do
     sleep $TICK
     left=$((left - TICK))
 done
-log "няма autostart и меню: край"
+log "няма autostart, меню и монитор: край"
 rm -f $PID
 exit 0

@@ -7,3 +7,12 @@ Required Notice: CarPlay Advanced by st1ng (https://github.com/st1ng/nbtevo-carp
 src/most.h is a port of ID6 Apps' MOST fallback (https://github.com/inotbarnacle/ID6_apps_prerelease,
 source/native/src/common/most), and tests/id6 holds its host test stand-ins, under the MIT License:
 Copyright (c) 2026 ID6 Apps contributors (full text in tests/id6/LICENSE).
+
+src/b47mon.cpp and plugin/make_b47mon.py follow iDriveDeck 0.8.1 (the same project, commit
+06931b40211482b0e99132efbc12626d4975e34a, MIT, same copyright): the HMI plugin SDK facts of source/native/sdk/bmw_list.h
+(the poll Message 0x40000003, the page visibility event 11, Richtext models) and the full-screen page layout of
+source/native/manifests/DPFDeck.xml.
+
+src/monitor.h uses the B47 DDE data identifiers and their scalings published by NBTmonitor by HUCraft
+(https://github.com/hu-craft1/NBTmonitor, GPL-3.0). Only these numbers are used (as facts about the control unit),
+no NBTmonitor code.

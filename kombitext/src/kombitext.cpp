@@ -23,6 +23,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <time.h>
+const int kOpenWrite = O_WRONLY | O_CREAT | O_TRUNC;
 #else
 extern "C" {
 char *getenv(const char *);
@@ -30,7 +32,10 @@ int open(const char *, int, ...);
 long read(int, void *, unsigned long);
 long write(int, const void *, unsigned long);
 void _exit(int);
+int rename(const char *, const char *);
+long time(long *);
 }
+const int kOpenWrite = 1 | 0x100 | 0x200;  // QNX: O_WRONLY | O_CREAT | O_TRUNC
 #endif
 #include "kombi.h"
 
@@ -244,6 +249,7 @@ bool showMan(kombi::Output &o, const kombi::Man &m, u32 now) {
 }
 
 #include "engine.h"
+#include "monitor.h"
 
 int run() {
   kombi::g_log = logLine;
@@ -282,6 +288,8 @@ int run() {
   marker = marker && *marker ? marker : RG_KOMBI_MARKER;
   if (eq(mode, "engine"))
     return runEngine(o, marker);
+  if (eq(mode, "monitor"))
+    return runMonitor();
   if (!eq(mode, "show")) {
     out("kombitext: непознат KT_MODE (show, engine, obd, clear, probe)\n");
     return 2;

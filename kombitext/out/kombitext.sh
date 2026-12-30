@@ -25,6 +25,8 @@
 #     arrows 1..4 | arrows off         избира варианта за engine/show (off = стрелките както досега)
 #     number                           проба: 4 варианта без числото под текста ("34 m"), по 12 s
 #     number 1..4 | number off         избира варианта (off = числото както досега)
+#     mon on | mon off | mon           "B47 Монитор" в Моят автомобил (Двигател и DPF на екрана): слага / маха / лог
+#     monitor                          четенето за страниците (пуска го пазачът, щом страница е на екрана)
 #     uninstall                        спира и изтрива всичко (и автоматичния старт, и менюто)
 D=${KT_TEST_D:-/var/opt/hmi/data/rw/kombitext}            # KT_TEST_*: само за тестовете
 DD=${KT_TEST_DD:-/fs/sda1/opt/hmi/data/ID5/kombitext}     # същата папка на диска (/var го няма при зареждане)
@@ -39,6 +41,10 @@ BLOG=$SHM/kombitext.boot.log
 SS=${KT_TEST_SS:-/bin/start_screen.sh}
 PLUG=${KT_TEST_PLUG:-/var/opt/hmi/data/rw/Plugins}/KombiMenu    # менюто: HMI плъгин
 PLUG_FILES="libKombiMenu.so KombiMenu.manifest KombiMenu_ALL_Texts.zip"
+MON=${KT_TEST_PLUG:-/var/opt/hmi/data/rw/Plugins}/B47Mon    # "B47 Монитор": HMI плъгин
+MON_FILES="libB47Mon.so B47Mon.manifest B47Mon.xml"    # + KombiMenu_ALL_Texts.zip as B47Mon_ALL_Texts.zip (заглавията)
+MPID=$SHM/b47mon.pid
+MLOG=$SHM/b47mon.log
 MARK='kombitext boot hook'
 HOOK="[ -f $DD/boot.sh ] && /bin/ksh $DD/boot.sh > /dev/null 2>&1 &   # $MARK"
 
@@ -53,7 +59,7 @@ if [ "$1" = install ]; then
     esac
     mkdir -p "$T" || { echo "Не мога да създам $T"; exit 1; }
     [ "$(cd "$SRC" && pwd)" = "$(cd "$T" && pwd)" ] && SAME=1 || SAME=
-    for f in libkombitext.so kombitext.sh boot.sh $PLUG_FILES KombiMenu.xml KombiMenu-vehicle.xml; do
+    for f in libkombitext.so kombitext.sh boot.sh $PLUG_FILES KombiMenu.xml KombiMenu-vehicle.xml $MON_FILES; do
         [ -n "$SAME" ] && continue
         case "$f" in libkombitext.so|kombitext.sh) ;; *) [ -f "$SRC/$f" ] || continue ;; esac
         cp "$SRC/$f" "$T/$f" || { echo "Не мога да копирам $f"; exit 1; }
@@ -62,6 +68,7 @@ if [ "$1" = install ]; then
     done
     rm -f "$T/libKombiText.so" "$T/KombiText.manifest" "$T/KombiText.xml" "$T/KombiText-vehicle.xml" "$T/KombiText_ALL_Texts.zip"
     chmod 755 "$T/libkombitext.so" "$T/kombitext.sh"
+    [ -f "$T/libB47Mon.so" ] && chmod 755 "$T/libB47Mon.so"
     [ -f "$T/boot.sh" ] && chmod 755 "$T/boot.sh"
     ls -l "$T"    # размери: libkombitext.so трябва да е като в SHA256SUMS / в zip-а
     echo "Инсталирано в $D"
@@ -205,13 +212,71 @@ menu_old() {    # до 10.12: менюто се казваше KombiText (същ
 menu_off() {
     menu_old
     rm -f "$D/menu" "$D/kombitext.cmd"
-    [ -f "$D/autostart" ] || hook_off
+    [ -f "$D/autostart" ] || [ -f "$D/mon" ] || hook_off
     [ -d "$PLUG" ] || { echo "Менюто не е инсталирано"; return 0; }
     rm -rf "$D/menu-off"
     mv "$PLUG" "$D/menu-off" && echo "Менюто е махнато от Plugins (копие: $D/menu-off)"
 }
 
+# --- "B47 Монитор": папка в Plugins (важи след рестарт на мултимедията); четенето го пуска пазачът boot.sh ---
+mon_on() {
+    for f in $MON_FILES KombiMenu_ALL_Texts.zip; do
+        [ -f "$D/$f" ] || { echo "Няма $D/$f: качи новата версия (install.bat)"; return 1; }
+    done
+    [ -d "$MON" ] && rm -rf "$D/mon-old" && mv "$MON" "$D/mon-old"
+    mkdir -p "$MON.new" || return 1
+    for f in $MON_FILES; do
+        cp "$D/$f" "$MON.new/$f" || { rm -rf "$MON.new"; return 1; }
+        [ "$(size_of "$D/$f")" = "$(size_of "$MON.new/$f")" ] || { echo "Копието на $f не съвпада"; rm -rf "$MON.new"; return 1; }
+    done
+    cp "$D/KombiMenu_ALL_Texts.zip" "$MON.new/B47Mon_ALL_Texts.zip" || { rm -rf "$MON.new"; return 1; }
+    chmod 755 "$MON.new/libB47Mon.so"
+    mv "$MON.new" "$MON" || return 1
+    rm -rf "$D/mon-old"
+    ls -l "$MON"
+    echo 1 > "$D/mon"
+    hook_on || return 1
+    watcher
+}
+mon_off() {
+    rm -f "$D/mon" "$SHM/b47mon.want"
+    [ -f "$D/autostart" ] || [ -f "$D/menu" ] || hook_off
+    [ -d "$MON" ] || { echo "B47 Монитор не е инсталиран"; return 0; }
+    rm -rf "$D/mon-off"
+    mv "$MON" "$D/mon-off" && echo "B47 Монитор е махнат от Plugins (копие: $D/mon-off)"
+}
+mon_running() {    # четенето за страниците върви отделно (не в engine)
+    p=
+    [ -f "$MPID" ] && read -r p < "$MPID"
+    case "$p" in ''|*[!0-9]*) return 1 ;; esac
+    kill -0 "$p" 2> /dev/null
+}
+mon_stop() {    # engine поема страниците: едно четене през MOST наведнъж
+    mon_running || return 0
+    read -r p < "$MPID"
+    kill "$p" 2> /dev/null
+    i=0; while kill -0 "$p" 2> /dev/null && [ $i -lt 5 ]; do sleep 1; i=$((i + 1)); done
+}
+
 case "$1" in
+    mon)
+        case "$2" in
+            on) mon_on || exit 1
+                echo "\"B47 Монитор\" е в Plugins (Моят автомобил)."
+                echo "Важи след рестарт на мултимедията: задръж копчето за звука, докато екранът угасне и тръгне отново." ;;
+            off) mon_off || exit 1 ;;
+            *) [ -d "$MON" ] && echo "B47 Монитор е инсталиран: $MON" || echo "B47 Монитор не е инсталиран"
+               mon_running && echo "Четенето за страниците върви (отделно)." || { is_running && echo "Четенето за страниците е в engine." || echo "Четенето за страниците не върви."; }
+               [ -f "$SHM/b47mon.want" ] && echo "Страница на екрана: $(cat "$SHM/b47mon.want")"
+               echo "--- последните стойности:"; cat "$SHM/b47mon.txt" 2> /dev/null
+               echo "--- лог:"; cat "$MLOG" 2> /dev/null ;;
+        esac ;;
+    monitor)
+        is_running && exit 0          # engine чете и за страниците
+        mon_running && exit 0
+        ( trap '' HUP; KT_MODE=monitor KT_SHM="$SHM" KT_RUN="$RUN" LD_PRELOAD=$LIB /bin/cat < /dev/null > "$MLOG" 2>&1 & echo $! > "$MPID" )
+        sleep 1
+        cat "$MLOG" ;;
     restart)
         rm -f "$FILE" "$RUN" "$PAUSE"
         p=; [ -f "$PIDF" ] && read -r p < "$PIDF"
@@ -242,7 +307,7 @@ case "$1" in
                 cat "$BLOG" 2> /dev/null ;;
             off)
                 rm -f "$D/autostart"
-                if [ -f "$D/menu" ]; then echo "(редът в $SS остава заради менюто)"; else hook_off || exit 1; fi
+                if [ -f "$D/menu" ] || [ -f "$D/mon" ]; then echo "(редът в $SS остава заради менюто)"; else hook_off || exit 1; fi
                 echo "Автоматичният старт е изключен (engine, ако работи, спира със stop)." ;;
             '')
                 if [ -f "$D/autostart" ] && grep -q "$MARK" "$SS" 2> /dev/null; then
@@ -277,7 +342,8 @@ case "$1" in
         if is_running; then echo "Вече работи; спри със stop"; exit 1; fi
         rm -f "$PAUSE"
         echo 1 > "$RUN"
-        ( trap '' HUP; KT_MODE=engine KT_FILE=$RUN KT_ITEMS="${2:-oil,coolant}" LD_PRELOAD=$LIB /bin/cat < /dev/null > "$LOG" 2>&1 & echo $! > "$PIDF" )
+        mon_stop
+        ( trap '' HUP; KT_MODE=engine KT_SHM="$SHM" KT_FILE=$RUN KT_ITEMS="${2:-oil,coolant}" LD_PRELOAD=$LIB /bin/cat < /dev/null > "$LOG" 2>&1 & echo $! > "$PIDF" )
         sleep 4
         cat "$LOG" ;;
     obd)
@@ -341,6 +407,8 @@ case "$1" in
             echo "engine тръгва наново."
         fi ;;
     uninstall)
+        mon_off
+        mon_stop
         menu_off
         rm -f "$D/autostart"
         hook_off || { echo "Не изтривам нищо, докато редът е в $SS"; exit 1; }
@@ -348,5 +416,5 @@ case "$1" in
         rm -rf "$D" "$LOG" "$PAUSE" "$BLOG" "$PIDF"
         echo "Изтрито" ;;
     *)
-        sed -n '2,28p' "$0" ;;
+        sed -n '2,30p' "$0" ;;
 esac

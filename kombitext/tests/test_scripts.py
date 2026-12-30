@@ -160,7 +160,7 @@ class Watcher(unittest.TestCase):
                     'esac\n')
 
     def tearDown(self):
-        for n in ("autostart", "menu"):
+        for n in ("autostart", "menu", "mon"):
             try:
                 os.remove(os.path.join(self.b.d, n))
             except FileNotFoundError:
@@ -236,6 +236,53 @@ class Watcher(unittest.TestCase):
         self.assertIn("менюто: engine coolant,volt", log)
         self.assertIn("непозната команда: foo", log)
         self.assertIn("странна команда", log)
+
+    def test_monitor_started_while_page_shown(self):
+        open(os.path.join(self.b.d, "mon"), "w").close()                 # B47 Монитор only
+        p = subprocess.Popen(["bash", os.path.join(self.b.d, "boot.sh")], env=self.b.env)
+        time.sleep(1.5)
+        self.assertEqual(self.all_calls(), [])                           # no page on screen: nothing
+        with open(os.path.join(self.b.shm, "b47mon.want"), "w") as f:
+            f.write("1 1\n")
+        time.sleep(1.5)
+        self.assertIn("monitor", self.all_calls())
+        n = self.all_calls().count("monitor")
+        with open(os.path.join(self.b.shm, "b47mon.pid"), "w") as f:      # it runs: left alone
+            f.write("%d\n" % os.getpid())
+        time.sleep(2)
+        self.assertEqual(self.all_calls().count("monitor"), n)
+        os.remove(os.path.join(self.b.shm, "b47mon.pid"))
+        open(os.path.join(self.b.shm, "run"), "w").close()              # the engine reads for the page
+        time.sleep(1)
+        n = self.all_calls().count("monitor")
+        time.sleep(2)
+        self.assertEqual(self.all_calls().count("monitor"), n)
+        os.remove(os.path.join(self.b.d, "mon"))
+        p.wait(timeout=5)
+
+
+class MonInstall(unittest.TestCase):
+    def test_mon_on_off(self):
+        b = Box()
+        try:
+            plug = os.path.join(b.t.name, "Plugins")
+            b.env["KT_TEST_PLUG"] = plug
+            for n in ("libB47Mon.so", "B47Mon.manifest", "B47Mon.xml", "KombiMenu_ALL_Texts.zip"):
+                with open(os.path.join(b.d, n), "w") as f:
+                    f.write(n)
+            r = b.run("mon", "on")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(sorted(os.listdir(os.path.join(plug, "B47Mon"))), ["B47Mon.manifest", "B47Mon.xml", "B47Mon_ALL_Texts.zip", "libB47Mon.so"])
+            self.assertIn("kombitext boot hook", b.ss_text())
+            self.assertEqual(b.run("autostart", "off").returncode, 0)        # the line stays for the monitor
+            self.assertIn("kombitext boot hook", b.ss_text())
+            self.assertIn("B47 Монитор е инсталиран", b.run("mon").stdout)
+            self.assertEqual(b.run("mon", "off").returncode, 0)
+            self.assertFalse(os.path.exists(os.path.join(plug, "B47Mon")))
+            self.assertNotIn("kombitext boot hook", b.ss_text())
+            time.sleep(1.5)
+        finally:
+            b.t.cleanup()
 
 
 if __name__ == "__main__":

@@ -338,6 +338,65 @@ class KombiTextTest(unittest.TestCase):
         self.assertIn('Антифриз 83°C', texts)
         self.assertIn('Акумулатор 14.6V', texts)
 
+    def test_monitor_pages(self):
+        shm = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        want = shm / 'b47mon.want'
+        want.write_text('1 1\n')
+        raw = ('22461B=62461B381E;22428E=62428E55CF;22427F=62427F2147;22452B=62452B00F1;224841=6248411A0F;'
+               '224CF0=624CF07EB7;224748=6247481AB3;224846=6248460B45;2242BC=7F2231;'
+               '2244BE=6244BE0542;2244BD=6244BD0FCE;225372=62537200;2244EF=6244EF172C;2244F8=6244F85596;'
+               '2244BF=6244BF000F7252;2244B8=6244B80341;224C78=624C781518')
+        e = self.env(KT_MODE='monitor', KT_SHM=shm, KT_GW='127.0.0.1', KT_GW_PORT='1', KT_FAKE_MOST='up', KT_FAKE_RAW=raw,
+                     KT_RUN=shm / 'run')
+        proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
+        def lines():
+            return dict(l.split('=', 1) for l in (shm / 'b47mon.txt').read_text().strip().split('\n'))
+        time.sleep(2.5)
+        m = lines()
+        self.assertEqual((m['50'], m['51'], m['52'], m['53'], m['54']), ('44 °C', '19 °C', '780 rpm', '71 mm', '–'))
+        self.assertEqual((m['56'], m['57'], m['58']), ('0,02 bar', '313 bar', '15 °C'))
+        self.assertEqual(m['49'], 'Данни на живо през MOST')
+        self.assertNotIn('60', m)
+        want.write_text('2 2\n')
+        time.sleep(2.5)
+        m = lines()
+        self.assertEqual((m['60'], m['61'], m['62'], m['63'], m['64']), ('20,5 g', '61,7 g', 'не тече', '136 °C', '3 mbar'))
+        self.assertEqual((m['65'], m['66'], m['67'], m['68']), ('1012 km', '833', '54000 km', '–'))
+        (shm / 'run').write_text('1')                     # the engine takes the pages over
+        out, _ = proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertIn('engine поема', out)
+
+    def test_monitor_leaves_when_nobody_looks(self):
+        shm = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        (shm / 'b47mon.want').write_text('7 1\n')
+        e = self.env(KT_MODE='monitor', KT_SHM=shm, KT_GW='127.0.0.1', KT_GW_PORT='1', KT_FAKE_MOST='up',
+                     KT_FAKE_RAW='22461B=62461B381E', KT_TEST_CLOCK=shm / 'clock')
+        (shm / 'clock').write_text('100')
+        proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
+        time.sleep(1.5)
+        self.assertIsNone(proc.poll())
+        (shm / 'clock').write_text('109')                 # the counter has not moved for 9 s
+        out, _ = proc.communicate(timeout=20)
+        self.assertIn('никой не гледа', out)
+        self.assertIn('50=44 °C', (shm / 'b47mon.txt').read_text())
+
+    def test_engine_serves_the_pages(self):
+        g = FakeGateway({0x05: [123]})
+        shm = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        (shm / 'b47mon.want').write_text('1 1\n')
+        flag = Path(self.tmp.name) / 'em.run'
+        flag.write_text('1')
+        e = self.env(KT_MODE='engine', KT_FILE=flag, KT_ITEMS='coolant', KT_SHM=shm, KT_GW='127.0.0.1', KT_GW_PORT=g.port,
+                     KT_ROTATE_MS=600, KT_POLL_MS=200)
+        proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
+        time.sleep(3)
+        flag.unlink()
+        proc.communicate(timeout=20)
+        g.close()
+        self.assertIn(b'\x22\x46\x1b', g.requests)       # asked the DDE for the page (HSFZ here)
+        self.assertIn('50=–', (shm / 'b47mon.txt').read_text())   # the fake gateway refuses: a dash
+
     def test_engine_leaves_when_gateway_goes(self):
         g = self.gw({0x05: [122]})
         flag = Path(self.tmp.name) / 'e5.run'

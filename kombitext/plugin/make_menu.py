@@ -20,6 +20,10 @@ ROWS = [
 COMPONENTS = [50, 51, 52, 53, 54, 55, 56]
 TITLE = 'Километраж'
 TEXTS = {1: TITLE, **{r[3]: r[4] for r in ROWS}}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import make_b47mon  # noqa: E402  the "B47 Монитор" titles (21..23) share this zip
+assert not set(TEXTS) & set(make_b47mon.TEXTS)
+TEXTS.update(make_b47mon.TEXTS)
 LANGS = ['de', 'en-UK', 'en-US', 'es-ES', 'es-US', 'fr-CA', 'fr-FR', 'it', 'nl-NL', 'pt', 'ru', 'zh-CN', 'zh', 'zh-TW', 'bg']
 WHERE = {'KombiMenu.xml': ('Navigation', 'entry in the Navigation menu'),
          'KombiMenu-vehicle.xml': ('VehicleInformation', 'entry in My Vehicle, where the ID6 apps are')}

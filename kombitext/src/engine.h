@@ -477,6 +477,10 @@ int runMost() {
   return good ? 0 : 7;
 }
 
+// the "B47 Монитор" pages (monitor.h): served from the engine loop too, so one process holds the MOST tunnel
+bool monitorTick(Hsfz &g, u32 now);
+u32 clockMs();
+
 int runEngine(kombi::Output &o, const char *marker) {
   const char *flag = getenv("KT_FILE");
   if (!flag || !*flag || !exists(flag)) {
@@ -566,6 +570,7 @@ int runEngine(kombi::Output &o, const char *marker) {
       }
       sinceRead = 0;
     }
+    monitorTick(g, clockMs());
     if (sinceRotate >= (u32)rotateMs) {
       if (++cur >= ni)  // без деление: QNX libc няма __aeabi_uidivmod
         cur = 0;

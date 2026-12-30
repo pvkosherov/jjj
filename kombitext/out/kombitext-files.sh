@@ -29,6 +29,8 @@ cat > kombitext.sh <<'KT_FILE_END'
 #     arrows 1..4 | arrows off         избира варианта за engine/show (off = стрелките както досега)
 #     number                           проба: 4 варианта без числото под текста ("34 m"), по 12 s
 #     number 1..4 | number off         избира варианта (off = числото както досега)
+#     mon on | mon off | mon           "B47 Монитор" в Моят автомобил (Двигател и DPF на екрана): слага / маха / лог
+#     monitor                          четенето за страниците (пуска го пазачът, щом страница е на екрана)
 #     uninstall                        спира и изтрива всичко (и автоматичния старт, и менюто)
 D=${KT_TEST_D:-/var/opt/hmi/data/rw/kombitext}            # KT_TEST_*: само за тестовете
 DD=${KT_TEST_DD:-/fs/sda1/opt/hmi/data/ID5/kombitext}     # същата папка на диска (/var го няма при зареждане)
@@ -43,6 +45,10 @@ BLOG=$SHM/kombitext.boot.log
 SS=${KT_TEST_SS:-/bin/start_screen.sh}
 PLUG=${KT_TEST_PLUG:-/var/opt/hmi/data/rw/Plugins}/KombiMenu    # менюто: HMI плъгин
 PLUG_FILES="libKombiMenu.so KombiMenu.manifest KombiMenu_ALL_Texts.zip"
+MON=${KT_TEST_PLUG:-/var/opt/hmi/data/rw/Plugins}/B47Mon    # "B47 Монитор": HMI плъгин
+MON_FILES="libB47Mon.so B47Mon.manifest B47Mon.xml"    # + KombiMenu_ALL_Texts.zip as B47Mon_ALL_Texts.zip (заглавията)
+MPID=$SHM/b47mon.pid
+MLOG=$SHM/b47mon.log
 MARK='kombitext boot hook'
 HOOK="[ -f $DD/boot.sh ] && /bin/ksh $DD/boot.sh > /dev/null 2>&1 &   # $MARK"
 
@@ -57,7 +63,7 @@ if [ "$1" = install ]; then
     esac
     mkdir -p "$T" || { echo "Не мога да създам $T"; exit 1; }
     [ "$(cd "$SRC" && pwd)" = "$(cd "$T" && pwd)" ] && SAME=1 || SAME=
-    for f in libkombitext.so kombitext.sh boot.sh $PLUG_FILES KombiMenu.xml KombiMenu-vehicle.xml; do
+    for f in libkombitext.so kombitext.sh boot.sh $PLUG_FILES KombiMenu.xml KombiMenu-vehicle.xml $MON_FILES; do
         [ -n "$SAME" ] && continue
         case "$f" in libkombitext.so|kombitext.sh) ;; *) [ -f "$SRC/$f" ] || continue ;; esac
         cp "$SRC/$f" "$T/$f" || { echo "Не мога да копирам $f"; exit 1; }
@@ -66,6 +72,7 @@ if [ "$1" = install ]; then
     done
     rm -f "$T/libKombiText.so" "$T/KombiText.manifest" "$T/KombiText.xml" "$T/KombiText-vehicle.xml" "$T/KombiText_ALL_Texts.zip"
     chmod 755 "$T/libkombitext.so" "$T/kombitext.sh"
+    [ -f "$T/libB47Mon.so" ] && chmod 755 "$T/libB47Mon.so"
     [ -f "$T/boot.sh" ] && chmod 755 "$T/boot.sh"
     ls -l "$T"    # размери: libkombitext.so трябва да е като в SHA256SUMS / в zip-а
     echo "Инсталирано в $D"
@@ -209,13 +216,71 @@ menu_old() {    # до 10.12: менюто се казваше KombiText (същ
 menu_off() {
     menu_old
     rm -f "$D/menu" "$D/kombitext.cmd"
-    [ -f "$D/autostart" ] || hook_off
+    [ -f "$D/autostart" ] || [ -f "$D/mon" ] || hook_off
     [ -d "$PLUG" ] || { echo "Менюто не е инсталирано"; return 0; }
     rm -rf "$D/menu-off"
     mv "$PLUG" "$D/menu-off" && echo "Менюто е махнато от Plugins (копие: $D/menu-off)"
 }
 
+# --- "B47 Монитор": папка в Plugins (важи след рестарт на мултимедията); четенето го пуска пазачът boot.sh ---
+mon_on() {
+    for f in $MON_FILES KombiMenu_ALL_Texts.zip; do
+        [ -f "$D/$f" ] || { echo "Няма $D/$f: качи новата версия (install.bat)"; return 1; }
+    done
+    [ -d "$MON" ] && rm -rf "$D/mon-old" && mv "$MON" "$D/mon-old"
+    mkdir -p "$MON.new" || return 1
+    for f in $MON_FILES; do
+        cp "$D/$f" "$MON.new/$f" || { rm -rf "$MON.new"; return 1; }
+        [ "$(size_of "$D/$f")" = "$(size_of "$MON.new/$f")" ] || { echo "Копието на $f не съвпада"; rm -rf "$MON.new"; return 1; }
+    done
+    cp "$D/KombiMenu_ALL_Texts.zip" "$MON.new/B47Mon_ALL_Texts.zip" || { rm -rf "$MON.new"; return 1; }
+    chmod 755 "$MON.new/libB47Mon.so"
+    mv "$MON.new" "$MON" || return 1
+    rm -rf "$D/mon-old"
+    ls -l "$MON"
+    echo 1 > "$D/mon"
+    hook_on || return 1
+    watcher
+}
+mon_off() {
+    rm -f "$D/mon" "$SHM/b47mon.want"
+    [ -f "$D/autostart" ] || [ -f "$D/menu" ] || hook_off
+    [ -d "$MON" ] || { echo "B47 Монитор не е инсталиран"; return 0; }
+    rm -rf "$D/mon-off"
+    mv "$MON" "$D/mon-off" && echo "B47 Монитор е махнат от Plugins (копие: $D/mon-off)"
+}
+mon_running() {    # четенето за страниците върви отделно (не в engine)
+    p=
+    [ -f "$MPID" ] && read -r p < "$MPID"
+    case "$p" in ''|*[!0-9]*) return 1 ;; esac
+    kill -0 "$p" 2> /dev/null
+}
+mon_stop() {    # engine поема страниците: едно четене през MOST наведнъж
+    mon_running || return 0
+    read -r p < "$MPID"
+    kill "$p" 2> /dev/null
+    i=0; while kill -0 "$p" 2> /dev/null && [ $i -lt 5 ]; do sleep 1; i=$((i + 1)); done
+}
+
 case "$1" in
+    mon)
+        case "$2" in
+            on) mon_on || exit 1
+                echo "\"B47 Монитор\" е в Plugins (Моят автомобил)."
+                echo "Важи след рестарт на мултимедията: задръж копчето за звука, докато екранът угасне и тръгне отново." ;;
+            off) mon_off || exit 1 ;;
+            *) [ -d "$MON" ] && echo "B47 Монитор е инсталиран: $MON" || echo "B47 Монитор не е инсталиран"
+               mon_running && echo "Четенето за страниците върви (отделно)." || { is_running && echo "Четенето за страниците е в engine." || echo "Четенето за страниците не върви."; }
+               [ -f "$SHM/b47mon.want" ] && echo "Страница на екрана: $(cat "$SHM/b47mon.want")"
+               echo "--- последните стойности:"; cat "$SHM/b47mon.txt" 2> /dev/null
+               echo "--- лог:"; cat "$MLOG" 2> /dev/null ;;
+        esac ;;
+    monitor)
+        is_running && exit 0          # engine чете и за страниците
+        mon_running && exit 0
+        ( trap '' HUP; KT_MODE=monitor KT_SHM="$SHM" KT_RUN="$RUN" LD_PRELOAD=$LIB /bin/cat < /dev/null > "$MLOG" 2>&1 & echo $! > "$MPID" )
+        sleep 1
+        cat "$MLOG" ;;
     restart)
         rm -f "$FILE" "$RUN" "$PAUSE"
         p=; [ -f "$PIDF" ] && read -r p < "$PIDF"
@@ -246,7 +311,7 @@ case "$1" in
                 cat "$BLOG" 2> /dev/null ;;
             off)
                 rm -f "$D/autostart"
-                if [ -f "$D/menu" ]; then echo "(редът в $SS остава заради менюто)"; else hook_off || exit 1; fi
+                if [ -f "$D/menu" ] || [ -f "$D/mon" ]; then echo "(редът в $SS остава заради менюто)"; else hook_off || exit 1; fi
                 echo "Автоматичният старт е изключен (engine, ако работи, спира със stop)." ;;
             '')
                 if [ -f "$D/autostart" ] && grep -q "$MARK" "$SS" 2> /dev/null; then
@@ -281,7 +346,8 @@ case "$1" in
         if is_running; then echo "Вече работи; спри със stop"; exit 1; fi
         rm -f "$PAUSE"
         echo 1 > "$RUN"
-        ( trap '' HUP; KT_MODE=engine KT_FILE=$RUN KT_ITEMS="${2:-oil,coolant}" LD_PRELOAD=$LIB /bin/cat < /dev/null > "$LOG" 2>&1 & echo $! > "$PIDF" )
+        mon_stop
+        ( trap '' HUP; KT_MODE=engine KT_SHM="$SHM" KT_FILE=$RUN KT_ITEMS="${2:-oil,coolant}" LD_PRELOAD=$LIB /bin/cat < /dev/null > "$LOG" 2>&1 & echo $! > "$PIDF" )
         sleep 4
         cat "$LOG" ;;
     obd)
@@ -345,6 +411,8 @@ case "$1" in
             echo "engine тръгва наново."
         fi ;;
     uninstall)
+        mon_off
+        mon_stop
         menu_off
         rm -f "$D/autostart"
         hook_off || { echo "Не изтривам нищо, докато редът е в $SS"; exit 1; }
@@ -352,7 +420,7 @@ case "$1" in
         rm -rf "$D" "$LOG" "$PAUSE" "$BLOG" "$PIDF"
         echo "Изтрито" ;;
     *)
-        sed -n '2,28p' "$0" ;;
+        sed -n '2,30p' "$0" ;;
 esac
 KT_FILE_END
 cat > boot.sh <<'KT_FILE_END'
@@ -366,7 +434,9 @@ cat > boot.sh <<'KT_FILE_END'
 # Пазач: докато има файл autostart, на всеки 30 s проверява дали engine работи и ако не, го пуска (след сън на колата, ако
 # километражът или шлюзът още не отговарят и т.н.). Показателите са в autostart (напр. coolant,intake,volt).
 # Менюто "Километраж" (файл menu, от kombitext.sh menu on): на всеки 2 s изпълнява командите, които менюто е записало в
-# kombitext.cmd (HMI-то само не може да пуска kombitext.sh). Пазачът върви, докато има autostart или menu.
+# kombitext.cmd (HMI-то само не може да пуска kombitext.sh). "B47 Монитор" (файл mon): щом страница е на екрана
+# (b47mon.want), пуска четенето за нея (kombitext.sh monitor), ако engine не чете и за нея. Пазачът върви, докато има autostart,
+# menu или mon.
 #   kombitext.sh stop           спира до следващото пускане на мултимедията (или до engine)
 #   kombitext.sh autostart off  маха реда от start_screen.sh и файла autostart; пазачът спира до 30 s
 DD=${KT_TEST_DD:-/fs/sda1/opt/hmi/data/ID5/kombitext}   # KT_TEST_*: само за тестовете
@@ -380,7 +450,7 @@ TICK=${KT_TEST_TICK:-2}
 CMD=$D/kombitext.cmd
 log() { echo "$(date +%H:%M:%S) $*" >> $BLOG; }
 
-wanted() { [ -f $DD/autostart ] || [ -f $DD/menu ]; }
+wanted() { [ -f $DD/autostart ] || [ -f $DD/menu ] || [ -f $DD/mon ]; }
 wanted || exit 0
 if [ -f $PID ]; then                          # един пазач стига
     old=
@@ -422,6 +492,15 @@ fails=0
 left=0
 while wanted; do
     menu_cmds
+    if [ -f $DD/mon ] && [ -f $SHM/b47mon.want ]; then
+        mp=
+        [ -f $SHM/b47mon.pid ] && read -r mp < $SHM/b47mon.pid
+        case "$mp" in ''|*[!0-9]*) mp= ;; esac
+        if ! { [ -n "$mp" ] && kill -0 "$mp" 2> /dev/null; } && ! sh_ running; then
+            log "B47 Монитор: страница на екрана, пускам четенето"
+            sh_ monitor > /dev/null 2>&1
+        fi
+    fi
     if [ $left -le 0 ]; then
         left=$EVERY
         if [ -f $DD/autostart ] && [ ! -f $PAUSE ] && ! sh_ running; then
@@ -441,7 +520,7 @@ while wanted; do
     sleep $TICK
     left=$((left - TICK))
 done
-log "няма autostart и меню: край"
+log "няма autostart, меню и монитор: край"
 rm -f $PID
 exit 0
 KT_FILE_END
@@ -571,6 +650,416 @@ cat > KombiMenu-vehicle.xml <<'KT_FILE_END'
           <checkbox action="9" id="54" model="40" text="" textModel="19"/>
           <checkbox action="30" id="55" model="42" text="" textModel="41"/>
           <checkbox action="31" id="56" model="44" text="" textModel="43"/>
+        </components>
+      </hmiState>
+    </hmiStates>
+  </pluginApp>
+</pluginApps>
+KT_FILE_END
+cat > B47Mon.manifest <<'KT_FILE_END'
+<?xml version="1.0" encoding="utf-8"?>
+<plugin>
+	<name>B47Mon</name>
+	<type>App</type>
+	<file>{pluginDir}/B47Mon</file>
+	<config>
+		<autoStart>yes</autoStart>
+		<dependencies>
+			<pluginAppConnector>
+				<type>Etch</type>
+				<id>212</id>
+				<asyncCallbacks>yes</asyncCallbacks>
+			</pluginAppConnector>
+		</dependencies>
+		<parameters>
+			<DescFile>{pluginDir}/B47Mon.xml</DescFile>
+			<TextDBFile>{pluginDir}/B47Mon_ALL_Texts.zip</TextDBFile>
+		</parameters>
+	</config>
+</plugin>
+KT_FILE_END
+cat > B47Mon.xml <<'KT_FILE_END'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- B47 Монитор (src/b47mon.cpp), generated by plugin/make_b47mon.py -->
+<pluginApps>
+  <pluginApp applicationType="VehicleInformation" applicationWeight="222" text="B47" textModel="10">
+    <entryButton id="1" action="10" model="10" text="B47" />
+    <actions>
+      <hmiAction id="10" target="100" />
+      <combinedAction id="1031">
+        <actions>
+          <raAction id="31" />
+          <hmiAction id="2031" target="101" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="1032">
+        <actions>
+          <raAction id="32" />
+          <hmiAction id="2032" target="102" />
+        </actions>
+      </combinedAction>
+    </actions>
+    <models>
+      <textIdModel id="10" textId="21"><synonyms/></textIdModel>
+      <textIdModel id="11" textId="22"><synonyms/></textIdModel>
+      <textIdModel id="12" textId="23"><synonyms/></textIdModel>
+      <raDataModel id="49" modelType="Richtext" />
+      <raDataModel id="90" modelType="Richtext" />
+      <raDataModel id="91" modelType="Richtext" />
+      <raDataModel id="50" modelType="Richtext" />
+      <raDataModel id="51" modelType="Richtext" />
+      <raDataModel id="52" modelType="Richtext" />
+      <raDataModel id="53" modelType="Richtext" />
+      <raDataModel id="54" modelType="Richtext" />
+      <raDataModel id="55" modelType="Richtext" />
+      <raDataModel id="56" modelType="Richtext" />
+      <raDataModel id="57" modelType="Richtext" />
+      <raDataModel id="58" modelType="Richtext" />
+      <raDataModel id="70" modelType="Richtext" />
+      <raDataModel id="71" modelType="Richtext" />
+      <raDataModel id="72" modelType="Richtext" />
+      <raDataModel id="73" modelType="Richtext" />
+      <raDataModel id="74" modelType="Richtext" />
+      <raDataModel id="75" modelType="Richtext" />
+      <raDataModel id="76" modelType="Richtext" />
+      <raDataModel id="77" modelType="Richtext" />
+      <raDataModel id="78" modelType="Richtext" />
+      <raDataModel id="60" modelType="Richtext" />
+      <raDataModel id="61" modelType="Richtext" />
+      <raDataModel id="62" modelType="Richtext" />
+      <raDataModel id="63" modelType="Richtext" />
+      <raDataModel id="64" modelType="Richtext" />
+      <raDataModel id="65" modelType="Richtext" />
+      <raDataModel id="66" modelType="Richtext" />
+      <raDataModel id="67" modelType="Richtext" />
+      <raDataModel id="68" modelType="Richtext" />
+      <raDataModel id="80" modelType="Richtext" />
+      <raDataModel id="81" modelType="Richtext" />
+      <raDataModel id="82" modelType="Richtext" />
+      <raDataModel id="83" modelType="Richtext" />
+      <raDataModel id="84" modelType="Richtext" />
+      <raDataModel id="85" modelType="Richtext" />
+      <raDataModel id="86" modelType="Richtext" />
+      <raDataModel id="87" modelType="Richtext" />
+      <raDataModel id="88" modelType="Richtext" />
+    </models>
+    <hmiStates>
+      <hmiState id="100" text="B47" textModel="10">
+        <components>
+          <button id="110" action="1031" text="" model="90" />
+          <button id="111" action="1032" text="" model="91" />
+        </components>
+      </hmiState>
+      <hmiState id="101" parentId="100" text="Engine" textModel="11">
+        <components>
+          <label id="1010" model="49">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="18" />
+              <property id="9" value="1114" />
+              <property id="10" value="40" />
+            </properties>
+          </label>
+          <label id="10100" model="70">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10150" model="50">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10101" model="71">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10151" model="51">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10102" model="72">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10152" model="52">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10103" model="73">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="208" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10153" model="53">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="255" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10104" model="74">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="208" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10154" model="54">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="255" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10105" model="75">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="208" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10155" model="55">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="255" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10106" model="76">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="340" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10156" model="56">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="387" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10107" model="77">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="340" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10157" model="57">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="387" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10108" model="78">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="340" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10158" model="58">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="387" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+        </components>
+      </hmiState>
+      <hmiState id="102" parentId="100" text="DPF" textModel="12">
+        <components>
+          <label id="1020" model="49">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="18" />
+              <property id="9" value="1114" />
+              <property id="10" value="40" />
+            </properties>
+          </label>
+          <label id="10200" model="80">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10250" model="60">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10201" model="81">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10251" model="61">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10202" model="82">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10252" model="62">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10203" model="83">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="208" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10253" model="63">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="255" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10204" model="84">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="208" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10254" model="64">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="255" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10205" model="85">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="208" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10255" model="65">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="255" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10206" model="86">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="340" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10256" model="66">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="387" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10207" model="87">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="340" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10257" model="67">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="387" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10208" model="88">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="340" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10258" model="68">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="387" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
         </components>
       </hmiState>
     </hmiStates>
