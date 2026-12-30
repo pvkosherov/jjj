@@ -275,7 +275,7 @@ bool monitorTick(Hsfz &g, u32 now) {
   }
   k = append(text, k, sizeof text, "49=");
   k = append(text, k, sizeof text, got ? "Live \xb7 " : "No answer \xb7 ");
-  k = append(text, k, sizeof text, g.where);
+  k = append(text, k, sizeof text, g.viaMost ? "MOST" : "ENET");
   k = append(text, k, sizeof text, "\n");
   char fin[128];
   shmPath(fin, sizeof fin, "b47mon.txt");
