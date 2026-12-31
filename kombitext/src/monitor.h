@@ -7,7 +7,8 @@
 // Only the numbers are taken, no code. Integer arithmetic only (QNX's libc has no __aeabi_* division or float helpers).
 //
 // The page asks by a file, the readings go back by a file (both in KT_SHM, /dev/shmem):
-//   b47mon.want   "<counter> <page>"  written by the page about twice a second while it is on screen (1 engine, 2 DPF, 3 turbo, 4 injection, 5 battery, 6 gearbox)
+//   b47mon.want   "<counter> <page>"  written by the page about twice a second while it is on screen (1 engine, 2 DPF, 3 turbo, 4 injection, 5 battery, 6 gearbox,
+//                 7 fault codes, 8..10 pictures of the DPF, the injectors, the battery)
 //   b47mon.txt    "<model>=<text>" lines, the page's Richtext models (49 = the status line); rewritten in place in one write (rename() does not work in /dev/shmem)
 // A counter that stops for kStaleMs (or no file) = nobody looks: the readings stop.
 //
@@ -66,13 +67,16 @@ enum Kind {
   kAmps,     // 1 byte, A
   kGearT,    // signed 16 bit, -48 °C
   kFill,     // five signed 16 bit, clutches A..E: mbar
-  kRapid     // the same: ms
+  kRapid,    // the same: ms
+  kFaults    // UDS 19 02 FF: the unit's fault codes (did unused)
 };
 struct Reading {
   u32 page, model;
   u8 ecu;
   unsigned short did;
   Kind kind;
+  u32 image;   // not 0: also "<image>=<frame 0..20>", where the figure (its text without the comma: 20,5 g = 205) falls
+  int lo, hi;  // between lo (frame 0) and hi (frame 20); the plugin shows picture image's frame (plugin/make_b47mon.py)
 };
 // the models: page p, cell i = 40 + 10 p + i (b47mon.cpp, plugin/make_b47mon.py)
 const Reading kReadings[] = {
@@ -83,7 +87,7 @@ const Reading kReadings[] = {
   // 2 DPF
   { 2, 60, 0x12, 0x44BE, kGrams }, { 2, 61, 0x12, 0x44BD, kGrams }, { 2, 62, 0x12, 0x5372, kRegen },
   { 2, 63, 0x12, 0x44EF, kExhT },  { 2, 64, 0x12, 0x44F8, kDp },    { 2, 65, 0x12, 0x44BF, kKm1000 },
-  { 2, 66, 0x12, 0x44B8, kCount }, { 2, 67, 0x12, 0x4C78, kKm10 },  { 2, 68, 0x12, 0x44F2, kExhT },
+  { 2, 66, 0x12, 0x44B8, kCount }, { 2, 67, 0x12, 0x4C78, kKm10 },
   // 3 Турбо
   { 3, 70, 0x12, 0x4841, kBoost }, { 3, 71, 0x12, 0x42C8, kBoostT }, { 3, 72, 0x12, 0x4D67, kTurbo },
   { 3, 73, 0x12, 0x47DC, kKgH },   { 3, 74, 0x12, 0x4843, kCool },   { 3, 75, 0x12, 0x4846, kTenthK },
@@ -98,8 +102,21 @@ const Reading kReadings[] = {
   { 5, 93, 0x12, 0x50A6, kTenthK },
   // 6 Скоростна кутия (EGS 0x18, ZF 8HP; NBTmonitor apps/dpf/README.md "Gearbox")
   { 6, 100, 0x18, 0xDA12, kGearT }, { 6, 101, 0x18, 0x413A, kFill }, { 6, 102, 0x18, 0x4140, kRapid },
+  // 7 Грешки: read only (19 02), nothing is cleared; at most every 5 s
+  { 7, 110, 0x12, 0, kFaults },     { 7, 111, 0x18, 0, kFaults },
+  // 8 Схема DPF: the filter fills with the soot (0..40 g)
+  { 8, 120, 0x12, 0x44BE, kGrams, 400, 0, 400 }, { 8, 121, 0x12, 0x44F8, kDp }, { 8, 122, 0x12, 0x44BD, kGrams },
+  { 8, 123, 0x12, 0x44EF, kExhT },  { 8, 124, 0x12, 0x5372, kRegen },
+  // 9 Схема дюзи: a needle under each injector, its correction from -1 to +1 mg
+  { 9, 130, 0x12, 0x4748, kRail },  { 9, 131, 0x12, 0x4715, kRail },  { 9, 132, 0x12, 0x45D4, kInjQ },
+  { 9, 133, 0x12, 0x5591, kCorr, 401, -100, 100 }, { 9, 134, 0x12, 0x5592, kCorr, 402, -100, 100 },
+  { 9, 135, 0x12, 0x5593, kCorr, 403, -100, 100 }, { 9, 136, 0x12, 0x5594, kCorr, 404, -100, 100 },
+  // 10 Схема акумулатор: the battery fills with its charge
+  { 10, 140, 0x12, 0x43C2, kSoc, 405, 0, 100 }, { 10, 141, 0x12, 0x0042, kVoltObd },
+  { 10, 142, 0x12, 0x4200, kVoltDde },         { 10, 143, 0x12, 0x50A6, kTenthK },
 };
 const u32 kNumReadings = sizeof kReadings / sizeof kReadings[0];
+const u32 kLastPage = 10;
 
 // one round's answers, so that a did asked twice (4841, 4CF0, 427F) goes on the wire once
 struct Answer {
@@ -201,8 +218,83 @@ void putClutches(char *o, u32 cap, const u8 *d) {
   }
 }
 
+// the fault codes of one unit (UDS 19 02 FF, read only): "3: 2C9000* 4A1F21 480A12" (* = failing now), "0", or false
+bool faultText(Hsfz &g, u8 ecu, char *o, u32 cap) {
+  static const u8 q[3] = { 0x19, 0x02, 0xFF }, p[2] = { 0x59, 0x02 };
+  static u8 r[512];
+  int neg = 0, n = g.request(ecu, q, 3, p, 2, r, sizeof r, &neg);
+  if (n < 3)
+    return false;
+  const char *hex = "0123456789ABCDEF";
+  u32 count = 0, shown = 0, k = 0;
+  char list[64];
+  list[0] = 0;
+  for (int i = 3; i + 3 < n; i += 4) {
+    if (!r[i + 3])
+      continue;  // no status bit: not a fault
+    count++;
+    if (shown >= 5)
+      continue;
+    shown++;
+    if (k + 10 >= sizeof list)
+      continue;
+    list[k++] = ' ';
+    for (int b = 0; b < 3; b++) {
+      list[k++] = hex[r[i + b] >> 4];
+      list[k++] = hex[r[i + b] & 15];
+    }
+    if (r[i + 3] & 1)
+      list[k++] = '*';
+    list[k] = 0;
+  }
+  char c[12];
+  putInt(c, (int)count);
+  u32 j = append(o, 0, cap, c);
+  if (count) {
+    j = append(o, j, cap, ":");
+    j = append(o, j, cap, list);
+    if (count > shown) {
+      putInt(c, (int)(count - shown));
+      j = append(o, j, cap, "  +");
+      append(o, j, cap, c);
+    }
+  }
+  return true;
+}
+
+// the picture's frame 0..20 for v between lo and hi, rounded (no division by a variable: QNX libc has no __aeabi_idiv)
+int frameOf(int v, int lo, int hi) {
+  int span = hi - lo, acc = (v - lo) * 20 + span / 2, f = 0;
+  if (v <= lo)
+    return 0;
+  while (acc >= span && f < 20) {
+    acc -= span;
+    f++;
+  }
+  return f;
+}
+// the figure of a text without its comma: "20,5 g" = 205, "-0,02 bar" = -2, "780 rpm" = 780
+int figureOf(const char *s) {
+  int v = 0, sign = 1;
+  if (*s == '-')
+    sign = -1, s++;
+  else if (*s == '+')
+    s++;
+  for (; (*s >= '0' && *s <= '9') || *s == ','; s++)
+    if (*s != ',')
+      v = v * 10 + (*s - '0');
+  return sign * v;
+}
+
+bool readingValue(Hsfz &g, const Reading &r, char *o, u32 cap);
 // one reading as the page's text; false = no answer (the page shows a dash)
 bool readingText(Hsfz &g, const Reading &r, char *o, u32 cap) {
+  if (r.kind == kFaults)
+    return faultText(g, r.ecu, o, cap);
+  return readingValue(g, r, o, cap);
+}
+
+bool readingValue(Hsfz &g, const Reading &r, char *o, u32 cap) {
   u8 d[16];
   int n;
   if (r.kind == kVoltObd) {
@@ -359,6 +451,8 @@ bool readingText(Hsfz &g, const Reading &r, char *o, u32 cap) {
       putClutches(v, sizeof v, d);
       unit = r.kind == kFill ? "  mbar" : "  ms";
       break;
+    case kFaults:
+      return false;  // readingText
   }
   u32 k = append(o, 0, cap, v);
   append(o, k, cap, unit);
@@ -395,12 +489,14 @@ bool monitorWanted(u32 now) {
   close(fd);
   b[n > 0 ? n : 0] = 0;
   const char *s = b;
-  u32 counter = 0;
+  u32 counter = 0, page = 0;
   while (*s >= '0' && *s <= '9')
     counter = counter * 10 + (u32)(*s++ - '0');
   while (*s == ' ')
     s++;
-  g_mon.page = *s >= '1' && *s <= '6' ? *s - '0' : 0;
+  while (*s >= '0' && *s <= '9' && page < 100)
+    page = page * 10 + (u32)(*s++ - '0');
+  g_mon.page = page <= kLastPage ? (int)page : 0;
   if (!g_mon.known || counter != g_mon.lastCounter) {
     g_mon.known = true;
     g_mon.lastCounter = counter;
@@ -415,7 +511,7 @@ bool monitorTick(Hsfz &g, u32 now) {
     g_mon.active = false;
     return false;
   }
-  if (g_mon.active && now - g_mon.readAt < 1000)
+  if (g_mon.active && now - g_mon.readAt < (g_mon.page == 7 ? 5000u : 1000u))  // the fault codes every 5 s
     return true;
   g_mon.active = true;
   g_mon.readAt = now;
@@ -438,6 +534,14 @@ bool monitorTick(Hsfz &g, u32 now) {
     k = append(text, k, sizeof text, "=");
     k = append(text, k, sizeof text, v);
     k = append(text, k, sizeof text, "\n");
+    if (r.image) {  // the picture: its frame (0 with no answer)
+      putInt(id, (int)r.image);
+      k = append(text, k, sizeof text, id);
+      k = append(text, k, sizeof text, "=");
+      putInt(id, v[0] == '-' && !v[1] ? 0 : frameOf(figureOf(v), r.lo, r.hi));
+      k = append(text, k, sizeof text, id);
+      k = append(text, k, sizeof text, "\n");
+    }
   }
   k = append(text, k, sizeof text, "49=");
   k = append(text, k, sizeof text, got ? "Live \xb7 " : "No answer \xb7 ");
@@ -452,6 +556,68 @@ bool monitorTick(Hsfz &g, u32 now) {
   }
   (void)asked;
   return true;
+}
+
+u32 hexOf(const char *s, u32 def) {
+  if (!s || !*s)
+    return def;
+  u32 v = 0;
+  for (; *s; s++) {
+    int h = *s >= '0' && *s <= '9' ? *s - '0' : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10 : *s >= 'A' && *s <= 'F' ? *s - 'A' + 10 : -1;
+    if (h < 0)
+      return def;
+    v = v << 4 | (u32)h;
+  }
+  return v;
+}
+
+// KT_MODE=scan: 22 <did> for every did from KT_SCAN_FROM to KT_SCAN_TO (hex) of the unit KT_SCAN_ECU (hex, 12); prints
+// those that answer with their bytes. Read only: to find an identifier (the alternator's load) by watching it change.
+int runScan() {
+  static Hsfz g;
+  u32 from = hexOf(getenv("KT_SCAN_FROM"), 0x4280), to = hexOf(getenv("KT_SCAN_TO"), 0x42AF),
+      ecu = hexOf(getenv("KT_SCAN_ECU"), 0x12);
+  if (to < from || to - from > 0x400 || to > 0xFFFF || ecu > 0xFF) {
+    out("kombitext: scan: от-до най-много 400 (hex), напр. 4280 42AF\n");
+    return 2;
+  }
+  if (!findGateway(g)) {
+    out("kombitext: scan: няма връзка с двигателя (шлюз и MOST)\n");
+    return 6;
+  }
+  const char *hex = "0123456789ABCDEF";
+  u32 found = 0;
+  for (u32 did = from; did <= to; did++) {
+    g_numAnswers = 0;
+    u8 d[16];
+    int n = readDid(g, (u8)ecu, (unsigned short)did, d, sizeof d);
+    if (n < 1)
+      continue;
+    found++;
+    char line[64];
+    u32 k = 0;
+    line[k++] = hex[did >> 12 & 15];
+    line[k++] = hex[did >> 8 & 15];
+    line[k++] = hex[did >> 4 & 15];
+    line[k++] = hex[did & 15];
+    line[k++] = ':';
+    for (int i = 0; i < n; i++) {
+      line[k++] = ' ';
+      line[k++] = hex[d[i] >> 4];
+      line[k++] = hex[d[i] & 15];
+    }
+    line[k++] = '\n';
+    line[k] = 0;
+    out(line);
+  }
+  char c[12];
+  putInt(c, (int)found);
+  out("kombitext: scan: отговориха ");
+  out(c);
+  out("\n");
+  g.drop();
+  most::close();
+  return 0;
 }
 
 // KT_MODE=monitor: the page's readings without the KOMBI part, until nobody looks or the engine takes over (KT_RUN)

@@ -361,7 +361,8 @@ class KombiTextTest(unittest.TestCase):
         time.sleep(2.5)
         m = lines()
         self.assertEqual((m['60'], m['61'], m['62'], m['63'], m['64']), ('20,5 g', '61,7 g', 'OFF', '136 \xb0C', '3 mbar'))
-        self.assertEqual((m['65'], m['66'], m['67'], m['68']), ('1012 km', '833', '54000 km', '-'))
+        self.assertEqual((m['65'], m['66'], m['67']), ('1012 km', '833', '54000 km'))
+        self.assertNotIn('68', m)
         (shm / 'run').write_text('1')                     # the engine takes the pages over
         out, _ = proc.communicate(timeout=20)
         self.assertEqual(proc.returncode, 0, out)
@@ -403,6 +404,45 @@ class KombiTextTest(unittest.TestCase):
                          ['79 \xb0C', 'A 168   B 40   C -17   D 114   E 83  mbar', 'A 39   B 36   C 21   D 25   E 30  ms'])
         (shm / 'run').write_text('1')
         proc.communicate(timeout=20)
+
+    def test_monitor_faults_and_pictures(self):
+        shm = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        want = shm / 'b47mon.want'
+        want.write_text('1 7\n')
+        # the same fake answers every unit: 3 codes, the first failing now, one without status (not a fault)
+        raw = ('1902FF=5902FF2C900009480A12084A1F210C11223300;2244BE=6244BE0542;224841=6248411A0F;224CF0=624CF07EB7;'
+               '2243C2=6243C2AB;225593=6255938094')
+        e = self.env(KT_MODE='monitor', KT_SHM=shm, KT_GW='127.0.0.1', KT_GW_PORT='1', KT_FAKE_MOST='up', KT_FAKE_RAW=raw,
+                     KT_RUN=shm / 'run')
+        proc = subprocess.Popen([str(self.exe)], env=e, stdout=subprocess.PIPE, text=True)
+        def page(n, first):
+            want.write_text('%d %d\n' % (n + 10, n))
+            for _ in range(30):
+                time.sleep(0.5)
+                m = dict(l.split('=', 1) for l in (shm / 'b47mon.txt').read_text('latin-1').strip().split('\n') if '=' in l)
+                if str(first) in m:
+                    return m
+            self.fail('page %d not read' % n)
+        m = page(7, 110)
+        self.assertEqual(m['110'], '3: 2C9000* 480A12 4A1F21')
+        self.assertEqual(m['111'], '3: 2C9000* 480A12 4A1F21')
+        m = page(8, 120)
+        self.assertEqual((m['120'], m['400']), ('20,5 g', '10'))        # the DPF's picture: 20,5 of 40 g
+        m = page(10, 140)
+        self.assertEqual((m['140'], m['405']), ('44 %', '9'))           # the battery's: 44 of 100 %
+        m = page(9, 130)
+        self.assertEqual((m['135'], m['403']), ('+0,45 mg', '15'))      # the needle: -1..+1 mg
+        self.assertEqual((m['136'], m['404']), ('-', '0'))              # no answer: frame 0
+        (shm / 'run').write_text('1')
+        proc.communicate(timeout=20)
+
+    def test_scan(self):
+        e = self.env(KT_MODE='scan', KT_SCAN_FROM='4288', KT_SCAN_TO='428F', KT_GW='127.0.0.1', KT_GW_PORT='1',
+                     KT_FAKE_MOST='up', KT_FAKE_RAW='22428C=62428C1C6A;22428E=62428E55CF')
+        p = subprocess.run([str(self.exe)], env=e, capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('428C: 1C 6A\n428E: 55 CF\n', p.stdout)
+        self.assertIn('отговориха 2', p.stdout)
 
     def test_monitor_leaves_when_nobody_looks(self):
         shm = Path(tempfile.mkdtemp(dir=self.tmp.name))

@@ -27,6 +27,7 @@
 #     number 1..4 | number off         избира варианта (off = числото както досега)
 #     mon on | mon off | mon           "B47 Монитор" в Моят автомобил (Двигател и DPF на екрана): слага / маха / лог
 #     monitor                          четенето за страниците (пуска го пазачът, щом страница е на екрана)
+#     scan [от] [до] [блок]             кои номера (22 xxxx) отговарят, напр. scan 4280 42AF (само четене)
 #     uninstall                        спира и изтрива всичко (и автоматичния старт, и менюто)
 D=${KT_TEST_D:-/var/opt/hmi/data/rw/kombitext}            # KT_TEST_*: само за тестовете
 DD=${KT_TEST_DD:-/fs/sda1/opt/hmi/data/ID5/kombitext}     # същата папка на диска (/var го няма при зареждане)
@@ -42,7 +43,7 @@ SS=${KT_TEST_SS:-/bin/start_screen.sh}
 PLUG=${KT_TEST_PLUG:-/var/opt/hmi/data/rw/Plugins}/KombiMenu    # менюто: HMI плъгин
 PLUG_FILES="libKombiMenu.so KombiMenu.manifest KombiMenu_ALL_Texts.zip"
 MON=${KT_TEST_PLUG:-/var/opt/hmi/data/rw/Plugins}/B47Mon    # "B47 Монитор": HMI плъгин
-MON_FILES="libB47Mon.so B47Mon.manifest B47Mon.xml"    # + KombiMenu_ALL_Texts.zip as B47Mon_ALL_Texts.zip (заглавията)
+MON_FILES="libB47Mon.so B47Mon.manifest B47Mon.xml B47Mon_ALL_Images.zip"    # + KombiMenu_ALL_Texts.zip as B47Mon_ALL_Texts.zip
 MPID=$SHM/b47mon.pid
 MLOG=$SHM/b47mon.log
 MARK='kombitext boot hook'
@@ -350,6 +351,8 @@ case "$1" in
         cat "$LOG" ;;
     obd)
         KT_MODE=obd KT_PID="${2:-05}" LD_PRELOAD=$LIB /bin/cat ;;
+    scan)
+        KT_MODE=scan KT_SCAN_FROM="${2:-4280}" KT_SCAN_TO="${3:-42AF}" KT_SCAN_ECU="${4:-12}" LD_PRELOAD=$LIB /bin/cat < /dev/null ;;
     most)
         shift
         KT_MODE=most KT_REQ="${*:-0100 0105 010F 0142 015C 22F405}" LD_PRELOAD=$LIB /bin/cat < /dev/null ;;
@@ -418,5 +421,5 @@ case "$1" in
         rm -rf "$D" "$LOG" "$PAUSE" "$BLOG" "$PIDF"
         echo "Изтрито" ;;
     *)
-        sed -n '2,30p' "$0" ;;
+        sed -n '2,31p' "$0" ;;
 esac

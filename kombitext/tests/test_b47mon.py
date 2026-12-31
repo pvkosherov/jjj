@@ -48,7 +48,8 @@ class Plugin(unittest.TestCase):
         self.assertNotIn('96', m)                            # only the declared models
         self.assertTrue(all(ord(c) < 256 for v in m.values() for c in v))   # the HMI reads Latin-1
         self.assertEqual(m['50'], '-')
-        self.assertEqual(m['68'], '-')
+        self.assertEqual(m['67'], '-')
+        self.assertNotIn('68', m)
         self.assertEqual(m['49'], '...')
         self.assertEqual(m['page'], '0 timers=1')
         self.assertIsNone(self.want())                       # nothing on screen: nobody asked
@@ -83,13 +84,27 @@ class Plugin(unittest.TestCase):
 
 
     def test_other_pages(self):
-        for page, first, n in ((3, 70, 9), (5, 90, 4), (6, 100, 3)):
+        for page, first, n in ((3, 70, 9), (5, 90, 4), (6, 100, 3), (7, 110, 2), (8, 120, 5), (9, 130, 7), (10, 140, 4)):
             m = self.run_app('a%d' % (30 + page))
             self.assertEqual(m['page'], '%d timers=1' % page)
             self.assertEqual(m['49'], '... (%d)' % page)
             self.assertEqual([m[str(first + i)] for i in range(n)], ['-'] * n)
             self.assertNotIn(str(first + n), m)
             self.assertEqual(self.want()[1], str(page))
+
+    def test_pictures(self):
+        self.fixture('120=20,5 g\n400=10\n401=3\n405=9\n')
+        m = self.run_app('a38', 'F', 't')
+        self.assertEqual(m['120'], '20,5 g')
+        self.assertEqual(m['400'], 'image 61010')            # the DPF's frame 10
+        self.assertEqual(m['401'], 'image 61100')            # another page's picture: stays at frame 0
+        self.assertEqual(self.want()[1], '8')
+        self.fixture('140=44 %\n405=9\n404=20\n')
+        m = self.run_app('a40', 'F', 't')
+        self.assertEqual((m['140'], m['405'], m['401']), ('44 %', 'image 61209', 'image 61100'))
+        self.assertEqual(self.want()[1], '10')               # two digits
+        m = self.run_app('a39')
+        self.assertEqual([m[str(400 + j)] for j in range(1, 5)], ['image 61100'] * 4)   # blank: frame 0
 
 
 class Layout(unittest.TestCase):
@@ -108,8 +123,8 @@ class Layout(unittest.TestCase):
         self.assertIn('B47Mon_ALL_Texts.zip', text(os.path.join(BUILD, 'B47Mon.manifest')))
 
     def test_ids_agree(self):
-        cells = {1: 9, 2: 9, 3: 9, 4: 9, 5: 4, 6: 3}       # kCells in b47mon.cpp
-        self.assertIn('kCells[kPages + 1] = { 0, 9, 9, 9, 9, 4, 3 }', self.src)
+        cells = {1: 9, 2: 8, 3: 9, 4: 9, 5: 4, 6: 3, 7: 2, 8: 5, 9: 7, 10: 4}   # kCells in b47mon.cpp
+        self.assertIn('kCells[kPages + 1] = { 0, 9, 8, 9, 9, 4, 3, 2, 5, 7, 4 }', self.src)
         values = {40 + 10 * p + i for p, n in cells.items() for i in range(n)}
         captions = {m + 100 for m in values}
         titles = {10} | {10 + p for p in cells} | {300 + p for p in cells}
@@ -117,13 +132,26 @@ class Layout(unittest.TestCase):
         texts = {int(m.get('id')) for m in self.app.iter('textIdModel')}
         self.assertEqual(rich, {49} | values)
         self.assertEqual(texts, captions | titles)
-        collector = {int(m) for m in re.findall(r'\{ \d, (\d+), 0x', self.mon)}
+        collector = {int(m) for m in re.findall(r'\{ \d+, (\d+), 0x', self.mon)}
         self.assertEqual(collector, values)
+        # the pictures: models 400.. in the XML, the plugin and the collector; every frame in the images zip
+        images = {int(m.get('id')): int(m.get('imageId')) for m in self.app.iter('imageIdModel')}
+        self.assertEqual(images, {400: 61000, 401: 61100, 402: 61100, 403: 61100, 404: 61100, 405: 61200, 406: 61300})
+        self.assertIn('kImageBase[kImages] = { 61000, 61100, 61100, 61100, 61100, 61200 }', self.src)
+        self.assertIn('kImagePage[kImages] = { 8, 9, 9, 9, 9, 10 }', self.src)
+        self.assertEqual(sorted(int(m) for m in re.findall(r'k\w+, (40\d), -?\d+, \d+ \}', self.mon)), [400, 401, 402, 403, 404, 405])
+        with zipfile.ZipFile(os.path.join(BUILD, 'B47Mon_ALL_Images.zip')) as z:
+            names = set(z.namelist())
+        need = {'61300.png'} | {'%d.png' % (b + f) for b in (61000, 61100, 61200) for f in range(21)}
+        self.assertEqual(names, need)
+        self.assertIn('<ImageDBFile>{pluginDir}/B47Mon_ALL_Images.zip</ImageDBFile>', text(os.path.join(BUILD, 'B47Mon.manifest')))
+        for img in self.app.iter('image'):
+            self.assertIn(int(img.get('model')), images)
         with zipfile.ZipFile(os.path.join(BUILD, 'KombiMenu_ALL_Texts.zip')) as z:
             bg = dict(l.split('=', 1) for l in z.read('bg.txt').decode('utf-8').split('\n') if l)
         for t in self.app.iter('textIdModel'):
             self.assertIn(t.get('textId'), bg)
-        self.assertEqual((bg['150'], bg['168'], bg['27']), ('Антифриз', 'Катализатор', 'Скоростна кутия'))
+        self.assertEqual((bg['150'], bg['167'], bg['27']), ('Антифриз', 'Ресурс DPF', 'Скоростна кутия'))
         self.assertEqual(bg['201'], 'Пълнене на съединителите A-E')
         for e in list(self.app.iter('hmiState')) + [self.app, self.app.find('entryButton')]:
             self.assertIn(int(e.get('textModel') or e.get('model')), texts)
@@ -143,14 +171,16 @@ class Layout(unittest.TestCase):
     def test_labels_on_screen(self):
         for st in self.app.iter('hmiState'):
             boxes = []
-            for lbl in st.iter('label'):
-                p = {int(x.get('id')): int(x.get('value')) for x in lbl.iter('property')}
+            for lbl in list(st.iter('label')) + list(st.iter('image')):
+                p = {int(x.get('id')): int(x.get('value')) for x in lbl.iter('property') if x.get('value').isdigit()}
                 self.assertLessEqual(p[20] + p[9], 1280)
                 self.assertLessEqual(p[21] + p[10], 480)
                 boxes.append((p[20], p[21], p[20] + p[9], p[21] + p[10]))
             for i, a in enumerate(boxes):           # no two labels overlap
                 for b in boxes[i + 1:]:
                     self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3], (st.get('id'), a, b))
+        ids = [int(c.get('id')) for c in self.app.iter() if c.tag in ('label', 'image', 'button')]
+        self.assertEqual(len(ids), len(set(ids)))
 
 
 if __name__ == '__main__':

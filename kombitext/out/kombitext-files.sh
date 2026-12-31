@@ -31,6 +31,7 @@ cat > kombitext.sh <<'KT_FILE_END'
 #     number 1..4 | number off         избира варианта (off = числото както досега)
 #     mon on | mon off | mon           "B47 Монитор" в Моят автомобил (Двигател и DPF на екрана): слага / маха / лог
 #     monitor                          четенето за страниците (пуска го пазачът, щом страница е на екрана)
+#     scan [от] [до] [блок]             кои номера (22 xxxx) отговарят, напр. scan 4280 42AF (само четене)
 #     uninstall                        спира и изтрива всичко (и автоматичния старт, и менюто)
 D=${KT_TEST_D:-/var/opt/hmi/data/rw/kombitext}            # KT_TEST_*: само за тестовете
 DD=${KT_TEST_DD:-/fs/sda1/opt/hmi/data/ID5/kombitext}     # същата папка на диска (/var го няма при зареждане)
@@ -46,7 +47,7 @@ SS=${KT_TEST_SS:-/bin/start_screen.sh}
 PLUG=${KT_TEST_PLUG:-/var/opt/hmi/data/rw/Plugins}/KombiMenu    # менюто: HMI плъгин
 PLUG_FILES="libKombiMenu.so KombiMenu.manifest KombiMenu_ALL_Texts.zip"
 MON=${KT_TEST_PLUG:-/var/opt/hmi/data/rw/Plugins}/B47Mon    # "B47 Монитор": HMI плъгин
-MON_FILES="libB47Mon.so B47Mon.manifest B47Mon.xml"    # + KombiMenu_ALL_Texts.zip as B47Mon_ALL_Texts.zip (заглавията)
+MON_FILES="libB47Mon.so B47Mon.manifest B47Mon.xml B47Mon_ALL_Images.zip"    # + KombiMenu_ALL_Texts.zip as B47Mon_ALL_Texts.zip
 MPID=$SHM/b47mon.pid
 MLOG=$SHM/b47mon.log
 MARK='kombitext boot hook'
@@ -354,6 +355,8 @@ case "$1" in
         cat "$LOG" ;;
     obd)
         KT_MODE=obd KT_PID="${2:-05}" LD_PRELOAD=$LIB /bin/cat ;;
+    scan)
+        KT_MODE=scan KT_SCAN_FROM="${2:-4280}" KT_SCAN_TO="${3:-42AF}" KT_SCAN_ECU="${4:-12}" LD_PRELOAD=$LIB /bin/cat < /dev/null ;;
     most)
         shift
         KT_MODE=most KT_REQ="${*:-0100 0105 010F 0142 015C 22F405}" LD_PRELOAD=$LIB /bin/cat < /dev/null ;;
@@ -422,7 +425,7 @@ case "$1" in
         rm -rf "$D" "$LOG" "$PAUSE" "$BLOG" "$PIDF"
         echo "Изтрито" ;;
     *)
-        sed -n '2,30p' "$0" ;;
+        sed -n '2,31p' "$0" ;;
 esac
 KT_FILE_END
 cat > boot.sh <<'KT_FILE_END'
@@ -676,6 +679,7 @@ cat > B47Mon.manifest <<'KT_FILE_END'
 		<parameters>
 			<DescFile>{pluginDir}/B47Mon.xml</DescFile>
 			<TextDBFile>{pluginDir}/B47Mon_ALL_Texts.zip</TextDBFile>
+			<ImageDBFile>{pluginDir}/B47Mon_ALL_Images.zip</ImageDBFile>
 		</parameters>
 	</config>
 </plugin>
@@ -724,6 +728,30 @@ cat > B47Mon.xml <<'KT_FILE_END'
           <hmiAction id="2036" target="106" />
         </actions>
       </combinedAction>
+      <combinedAction id="1037">
+        <actions>
+          <raAction id="37" />
+          <hmiAction id="2037" target="107" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="1038">
+        <actions>
+          <raAction id="38" />
+          <hmiAction id="2038" target="108" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="1039">
+        <actions>
+          <raAction id="39" />
+          <hmiAction id="2039" target="109" />
+        </actions>
+      </combinedAction>
+      <combinedAction id="1040">
+        <actions>
+          <raAction id="40" />
+          <hmiAction id="2040" target="110" />
+        </actions>
+      </combinedAction>
     </actions>
     <models>
       <textIdModel id="10" textId="21"><synonyms/></textIdModel>
@@ -733,6 +761,10 @@ cat > B47Mon.xml <<'KT_FILE_END'
       <textIdModel id="14" textId="25"><synonyms/></textIdModel>
       <textIdModel id="15" textId="26"><synonyms/></textIdModel>
       <textIdModel id="16" textId="27"><synonyms/></textIdModel>
+      <textIdModel id="17" textId="28"><synonyms/></textIdModel>
+      <textIdModel id="18" textId="29"><synonyms/></textIdModel>
+      <textIdModel id="19" textId="30"><synonyms/></textIdModel>
+      <textIdModel id="20" textId="31"><synonyms/></textIdModel>
       <textIdModel id="150" textId="150"><synonyms/></textIdModel>
       <textIdModel id="151" textId="151"><synonyms/></textIdModel>
       <textIdModel id="152" textId="152"><synonyms/></textIdModel>
@@ -750,7 +782,6 @@ cat > B47Mon.xml <<'KT_FILE_END'
       <textIdModel id="165" textId="165"><synonyms/></textIdModel>
       <textIdModel id="166" textId="166"><synonyms/></textIdModel>
       <textIdModel id="167" textId="167"><synonyms/></textIdModel>
-      <textIdModel id="168" textId="168"><synonyms/></textIdModel>
       <textIdModel id="170" textId="170"><synonyms/></textIdModel>
       <textIdModel id="171" textId="171"><synonyms/></textIdModel>
       <textIdModel id="172" textId="172"><synonyms/></textIdModel>
@@ -776,12 +807,34 @@ cat > B47Mon.xml <<'KT_FILE_END'
       <textIdModel id="200" textId="200"><synonyms/></textIdModel>
       <textIdModel id="201" textId="201"><synonyms/></textIdModel>
       <textIdModel id="202" textId="202"><synonyms/></textIdModel>
+      <textIdModel id="210" textId="210"><synonyms/></textIdModel>
+      <textIdModel id="211" textId="211"><synonyms/></textIdModel>
+      <textIdModel id="220" textId="220"><synonyms/></textIdModel>
+      <textIdModel id="221" textId="221"><synonyms/></textIdModel>
+      <textIdModel id="222" textId="222"><synonyms/></textIdModel>
+      <textIdModel id="223" textId="223"><synonyms/></textIdModel>
+      <textIdModel id="224" textId="224"><synonyms/></textIdModel>
+      <textIdModel id="230" textId="230"><synonyms/></textIdModel>
+      <textIdModel id="231" textId="231"><synonyms/></textIdModel>
+      <textIdModel id="232" textId="232"><synonyms/></textIdModel>
+      <textIdModel id="233" textId="233"><synonyms/></textIdModel>
+      <textIdModel id="234" textId="234"><synonyms/></textIdModel>
+      <textIdModel id="235" textId="235"><synonyms/></textIdModel>
+      <textIdModel id="236" textId="236"><synonyms/></textIdModel>
+      <textIdModel id="240" textId="240"><synonyms/></textIdModel>
+      <textIdModel id="241" textId="241"><synonyms/></textIdModel>
+      <textIdModel id="242" textId="242"><synonyms/></textIdModel>
+      <textIdModel id="243" textId="243"><synonyms/></textIdModel>
       <textIdModel id="301" textId="22"><synonyms/></textIdModel>
       <textIdModel id="302" textId="23"><synonyms/></textIdModel>
       <textIdModel id="303" textId="24"><synonyms/></textIdModel>
       <textIdModel id="304" textId="25"><synonyms/></textIdModel>
       <textIdModel id="305" textId="26"><synonyms/></textIdModel>
       <textIdModel id="306" textId="27"><synonyms/></textIdModel>
+      <textIdModel id="307" textId="28"><synonyms/></textIdModel>
+      <textIdModel id="308" textId="29"><synonyms/></textIdModel>
+      <textIdModel id="309" textId="30"><synonyms/></textIdModel>
+      <textIdModel id="310" textId="31"><synonyms/></textIdModel>
       <raDataModel id="49" modelType="Richtext" />
       <raDataModel id="50" modelType="Richtext" />
       <raDataModel id="51" modelType="Richtext" />
@@ -800,7 +853,6 @@ cat > B47Mon.xml <<'KT_FILE_END'
       <raDataModel id="65" modelType="Richtext" />
       <raDataModel id="66" modelType="Richtext" />
       <raDataModel id="67" modelType="Richtext" />
-      <raDataModel id="68" modelType="Richtext" />
       <raDataModel id="70" modelType="Richtext" />
       <raDataModel id="71" modelType="Richtext" />
       <raDataModel id="72" modelType="Richtext" />
@@ -826,6 +878,31 @@ cat > B47Mon.xml <<'KT_FILE_END'
       <raDataModel id="100" modelType="Richtext" />
       <raDataModel id="101" modelType="Richtext" />
       <raDataModel id="102" modelType="Richtext" />
+      <raDataModel id="110" modelType="Richtext" />
+      <raDataModel id="111" modelType="Richtext" />
+      <raDataModel id="120" modelType="Richtext" />
+      <raDataModel id="121" modelType="Richtext" />
+      <raDataModel id="122" modelType="Richtext" />
+      <raDataModel id="123" modelType="Richtext" />
+      <raDataModel id="124" modelType="Richtext" />
+      <raDataModel id="130" modelType="Richtext" />
+      <raDataModel id="131" modelType="Richtext" />
+      <raDataModel id="132" modelType="Richtext" />
+      <raDataModel id="133" modelType="Richtext" />
+      <raDataModel id="134" modelType="Richtext" />
+      <raDataModel id="135" modelType="Richtext" />
+      <raDataModel id="136" modelType="Richtext" />
+      <raDataModel id="140" modelType="Richtext" />
+      <raDataModel id="141" modelType="Richtext" />
+      <raDataModel id="142" modelType="Richtext" />
+      <raDataModel id="143" modelType="Richtext" />
+      <imageIdModel id="400" imageId="61000" />
+      <imageIdModel id="401" imageId="61100" />
+      <imageIdModel id="402" imageId="61100" />
+      <imageIdModel id="403" imageId="61100" />
+      <imageIdModel id="404" imageId="61100" />
+      <imageIdModel id="405" imageId="61200" />
+      <imageIdModel id="406" imageId="61300" />
     </models>
     <hmiStates>
       <hmiState id="100" text="B47" textModel="10">
@@ -836,6 +913,10 @@ cat > B47Mon.xml <<'KT_FILE_END'
           <button id="114" action="1034" text="" model="304" />
           <button id="115" action="1035" text="" model="305" />
           <button id="116" action="1036" text="" model="306" />
+          <button id="117" action="1037" text="" model="307" />
+          <button id="118" action="1038" text="" model="308" />
+          <button id="119" action="1039" text="" model="309" />
+          <button id="120" action="1040" text="" model="310" />
         </components>
       </hmiState>
       <hmiState id="101" parentId="100" text="Engine" textModel="11">
@@ -1127,22 +1208,6 @@ cat > B47Mon.xml <<'KT_FILE_END'
           <label id="10257" model="67">
             <properties>
               <property id="20" value="440" />
-              <property id="21" value="387" />
-              <property id="9" value="342" />
-              <property id="10" value="60" />
-            </properties>
-          </label>
-          <label id="10208" model="168">
-            <properties>
-              <property id="20" value="826" />
-              <property id="21" value="340" />
-              <property id="9" value="342" />
-              <property id="10" value="45" />
-            </properties>
-          </label>
-          <label id="10258" model="68">
-            <properties>
-              <property id="20" value="826" />
               <property id="21" value="387" />
               <property id="9" value="342" />
               <property id="10" value="60" />
@@ -1593,6 +1658,412 @@ cat > B47Mon.xml <<'KT_FILE_END'
               <property id="20" value="54" />
               <property id="21" value="387" />
               <property id="9" value="1114" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+        </components>
+      </hmiState>
+      <hmiState id="107" parentId="100" text="Faults" textModel="17">
+        <components>
+          <label id="1070" model="49">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="18" />
+              <property id="9" value="1114" />
+              <property id="10" value="40" />
+            </properties>
+          </label>
+          <label id="10700" model="210">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="76" />
+              <property id="9" value="1114" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10750" model="110">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="123" />
+              <property id="9" value="1114" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10701" model="211">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="208" />
+              <property id="9" value="1114" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10751" model="111">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="255" />
+              <property id="9" value="1114" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+        </components>
+      </hmiState>
+      <hmiState id="108" parentId="100" text="DPF scheme" textModel="18">
+        <components>
+          <label id="1080" model="49">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="18" />
+              <property id="9" value="1114" />
+              <property id="10" value="40" />
+            </properties>
+          </label>
+          <image id="10890" model="400">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="192" />
+              <property id="9" value="1114" />
+              <property id="10" value="140" />
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+            </properties>
+          </image>
+          <label id="10800" model="220">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10850" model="120">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10801" model="221">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10851" model="121">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10802" model="222">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10852" model="122">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10803" model="223">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="340" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10853" model="123">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="387" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10804" model="224">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="340" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10854" model="124">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="387" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+        </components>
+      </hmiState>
+      <hmiState id="109" parentId="100" text="Injectors" textModel="19">
+        <components>
+          <label id="1090" model="49">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="18" />
+              <property id="9" value="1114" />
+              <property id="10" value="40" />
+            </properties>
+          </label>
+          <image id="10991" model="401">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="304" />
+              <property id="9" value="260" />
+              <property id="10" value="30" />
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+            </properties>
+          </image>
+          <image id="10992" model="402">
+            <properties>
+              <property id="20" value="334" />
+              <property id="21" value="304" />
+              <property id="9" value="260" />
+              <property id="10" value="30" />
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+            </properties>
+          </image>
+          <image id="10993" model="403">
+            <properties>
+              <property id="20" value="614" />
+              <property id="21" value="304" />
+              <property id="9" value="260" />
+              <property id="10" value="30" />
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+            </properties>
+          </image>
+          <image id="10994" model="404">
+            <properties>
+              <property id="20" value="894" />
+              <property id="21" value="304" />
+              <property id="9" value="260" />
+              <property id="10" value="30" />
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+            </properties>
+          </image>
+          <image id="10996" model="406">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="190" />
+              <property id="9" value="1114" />
+              <property id="10" value="110" />
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+            </properties>
+          </image>
+          <label id="10900" model="230">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10950" model="130">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10901" model="231">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10951" model="131">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10902" model="232">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10952" model="132">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10903" model="233">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="340" />
+              <property id="9" value="260" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10953" model="133">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="387" />
+              <property id="9" value="260" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10904" model="234">
+            <properties>
+              <property id="20" value="334" />
+              <property id="21" value="340" />
+              <property id="9" value="260" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10954" model="134">
+            <properties>
+              <property id="20" value="334" />
+              <property id="21" value="387" />
+              <property id="9" value="260" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10905" model="235">
+            <properties>
+              <property id="20" value="614" />
+              <property id="21" value="340" />
+              <property id="9" value="260" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10955" model="135">
+            <properties>
+              <property id="20" value="614" />
+              <property id="21" value="387" />
+              <property id="9" value="260" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="10906" model="236">
+            <properties>
+              <property id="20" value="894" />
+              <property id="21" value="340" />
+              <property id="9" value="260" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="10956" model="136">
+            <properties>
+              <property id="20" value="894" />
+              <property id="21" value="387" />
+              <property id="9" value="260" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+        </components>
+      </hmiState>
+      <hmiState id="110" parentId="100" text="Battery scheme" textModel="20">
+        <components>
+          <label id="1100" model="49">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="18" />
+              <property id="9" value="1114" />
+              <property id="10" value="40" />
+            </properties>
+          </label>
+          <image id="11095" model="405">
+            <properties>
+              <property id="20" value="54" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="360" />
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+            </properties>
+          </image>
+          <label id="11000" model="240">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="11050" model="140">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="11001" model="241">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="76" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="11051" model="141">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="123" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="11002" model="242">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="208" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="11052" model="142">
+            <properties>
+              <property id="20" value="440" />
+              <property id="21" value="255" />
+              <property id="9" value="342" />
+              <property id="10" value="60" />
+            </properties>
+          </label>
+          <label id="11003" model="243">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="208" />
+              <property id="9" value="342" />
+              <property id="10" value="45" />
+            </properties>
+          </label>
+          <label id="11053" model="143">
+            <properties>
+              <property id="20" value="826" />
+              <property id="21" value="255" />
+              <property id="9" value="342" />
               <property id="10" value="60" />
             </properties>
           </label>

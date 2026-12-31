@@ -290,6 +290,8 @@ int run() {
     return runEngine(o, marker);
   if (eq(mode, "monitor"))
     return runMonitor();
+  if (eq(mode, "scan"))
+    return runScan();
   if (!eq(mode, "show")) {
     out("kombitext: непознат KT_MODE (show, engine, obd, clear, probe)\n");
     return 2;

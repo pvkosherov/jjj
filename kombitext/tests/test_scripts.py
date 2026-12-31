@@ -267,12 +267,12 @@ class MonInstall(unittest.TestCase):
         try:
             plug = os.path.join(b.t.name, "Plugins")
             b.env["KT_TEST_PLUG"] = plug
-            for n in ("libB47Mon.so", "B47Mon.manifest", "B47Mon.xml", "KombiMenu_ALL_Texts.zip"):
+            for n in ("libB47Mon.so", "B47Mon.manifest", "B47Mon.xml", "B47Mon_ALL_Images.zip", "KombiMenu_ALL_Texts.zip"):
                 with open(os.path.join(b.d, n), "w") as f:
                     f.write(n)
             r = b.run("mon", "on")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertEqual(sorted(os.listdir(os.path.join(plug, "B47Mon"))), ["B47Mon.manifest", "B47Mon.xml", "B47Mon_ALL_Texts.zip", "libB47Mon.so"])
+            self.assertEqual(sorted(os.listdir(os.path.join(plug, "B47Mon"))), ["B47Mon.manifest", "B47Mon.xml", "B47Mon_ALL_Images.zip", "B47Mon_ALL_Texts.zip", "libB47Mon.so"])
             self.assertIn("kombitext boot hook", b.ss_text())
             self.assertEqual(b.run("autostart", "off").returncode, 0)        # the line stays for the monitor
             self.assertIn("kombitext boot hook", b.ss_text())

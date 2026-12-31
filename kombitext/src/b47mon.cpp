@@ -2,7 +2,7 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // Required Notice: CarPlay Advanced by st1ng (https://github.com/st1ng/nbtevo-carplay-advanced)
 //
-// libB47Mon.so — "B47 Монитор" в Моят автомобил: страници Двигател и DPF на екрана на мултимедията (HMI плъгин).
+// libB47Mon.so — "B47 Монитор" в Моят автомобил: страници с данни на живо на екрана на мултимедията (HMI плъгин).
 //
 // Плъгинът само показва: докато страница е на екрана, пише b47mon.want ("<брояч> <страница>") два пъти в секунда и чете
 // b47mon.txt ("<модел>=<текст>"), които пише kombitext (monitor.h; пуска го пазачът boot.sh, щом види b47mon.want).
@@ -12,8 +12,10 @@
 // Parcel с bool) са по iDriveDeck 0.8.1 (MIT, https://github.com/inotbarnacle/iDriveDeck, source/native/sdk/bmw_list.h и
 // src/plugins/dpf_deck.cpp). Страниците: plugin/make_b47mon.py (B47Mon.xml).
 //
-// Страници: 101..106 (Двигател, DPF, Турбо, Впръскване, Акумулатор, Скоростна кутия); стойностите на страница p са модели
-// 40 + 10 p + i (kCells[p] на брой), 49 ред за състоянието. Действия 31..36 = избрана страница.
+// Страници: 101..110 (Двигател, DPF, Турбо, Впръскване, Акумулатор, Скоростна кутия, Грешки, Схема DPF, Схема дюзи,
+// Схема акумулатор); стойностите на страница p са модели 40 + 10 p + i (kCells[p] на брой), 49 ред за състоянието.
+// Действия 31..40 = избрана страница. Картинките на схемите: модели 400..405, кадър 0..20 от b47mon.txt
+// (bmw::ImageID kImageBase + кадър, в B47Mon_ALL_Images.zip; updateModel с ImageID е по iDriveDeck sport_deck.cpp).
 #ifdef KT_MENU_HOST
 #include <fcntl.h>
 #include <stdio.h>
@@ -98,7 +100,7 @@ class PluginApp {  // host stand-in: records handlers and models, keeps one pend
 public:
   ActionDelegate actions[256];
   ActionDelegate visibility[256];
-  char models[128][96];
+  char models[512][96];
   unsigned timerKey, timerGen;
   int timers;
   void addHandler(unsigned id, const ActionDelegate &d) {
@@ -109,8 +111,12 @@ public:
       visibility[state & 255] = d;
   }
   void updateModel(unsigned id, const char *s) {
-    if (id < 128)
+    if (id < 512)
       snprintf(models[id], sizeof models[id], "%s", s);
+  }
+  void updateImage(unsigned id, unsigned image) {
+    if (id < 512)
+      snprintf(models[id], sizeof models[id], "image %u", image);
   }
   bool onInit() {
     return true;
@@ -149,6 +155,10 @@ public:
   Message(unsigned id, const Parcel &data);
   ~Message();
 };
+struct ImageID {
+  unsigned id, type;
+  explicit ImageID(unsigned id);
+};
 template <typename R, typename A1, typename A2, typename A3, typename A4>
 struct Delegate {
   void *object;
@@ -162,6 +172,7 @@ public:
   void addHandler(unsigned actionId, const ActionDelegate &handler);
   void addHandler(unsigned state, unsigned event, const ActionDelegate &handler);
   void updateModel(unsigned modelId, const BasicString<char> &text);
+  void updateModel(unsigned modelId, const ImageID &image);
   bool onInit();
   unsigned char m_storage[0x200];
 };
@@ -223,9 +234,13 @@ unsigned putUnsigned(char *o, unsigned v) {
 
 // ---- the page state -----------------------------------------------------------------------------------------------------------
 // the pages: how many value models each has (plugin/make_b47mon.py PAGES, src/monitor.h kReadings)
-const int kPages = 6;
-const unsigned kCells[kPages + 1] = { 0, 9, 9, 9, 9, 4, 3 };
-enum { kMaxModel = 110 };
+const int kPages = 10;
+const unsigned kCells[kPages + 1] = { 0, 9, 8, 9, 9, 4, 3, 2, 5, 7, 4 };
+enum { kMaxModel = 150 };
+// the pictures: model 400 + j on page kImagePage[j], frame f = image kImageBase[j] + f (plugin/make_b47mon.py IMAGES)
+const unsigned kFirstImage = 400, kImages = 6, kFrames = 21;
+const int kImagePage[kImages] = { 8, 9, 9, 9, 9, 10 };
+const unsigned kImageBase[kImages] = { 61000, 61100, 61100, 61100, 61100, 61200 };
 unsigned firstModel(int page) {
   return 40 + 10 * (unsigned)page;
 }
@@ -241,6 +256,7 @@ bool g_sawVisibility;     // the HMI sends visibility events: they decide
 unsigned g_pickedUntil;   // without them: the page picked in the menu counts for a while (ticks)
 bool g_wantWritten;
 char g_shown[kMaxModel][64];    // what each model shows now (only changes go to the HMI)
+unsigned g_frame[kImages];      // the frame each picture shows + 1 (0: not sent yet)
 
 void setText(unsigned model, const char *text) {
   if (model >= kMaxModel || same(g_shown[model], text))
@@ -275,7 +291,21 @@ void logLine(const char *a, unsigned n = 0xffffffffu) {
   close(fd);
 }
 
+void setFrame(unsigned j, unsigned frame) {
+  if (j >= kImages || frame >= kFrames || g_frame[j] == frame + 1)
+    return;
+  g_frame[j] = frame + 1;
+#ifdef KT_MENU_HOST
+  g_app->updateImage(kFirstImage + j, kImageBase[j] + frame);
+#else
+  g_app->updateModel(kFirstImage + j, bmw::ImageID(kImageBase[j] + frame));
+#endif
+}
+
 void blankPage(int page) {
+  for (unsigned j = 0; j < kImages; j++)
+    if (kImagePage[j] == page)
+      setFrame(j, 0);
   unsigned from = firstModel(page);
   for (unsigned m = from; m < from + kCells[page]; m++)
     setText(m, "-");
@@ -288,7 +318,7 @@ void writeWant() {
   shm(p, sizeof p, "b47mon.want");
   unsigned k = putUnsigned(line, ++g_counter);
   line[k++] = ' ';
-  line[k++] = (char)('0' + g_page);
+  k += putUnsigned(line + k, (unsigned)g_page);
   line[k++] = '\n';
   int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (fd < 0) {
@@ -337,6 +367,12 @@ void readValues() {
       v[k] = 0;
       if (model == kStatusModel || (model >= lo && model < hi))
         setText(model, v);
+      else if (model >= kFirstImage && model < kFirstImage + kImages && kImagePage[model - kFirstImage] == g_page) {
+        unsigned f = 0;
+        for (const char *d = v; *d >= '0' && *d <= '9' && f < kFrames; d++)
+          f = f * 10 + (unsigned)(*d - '0');
+        setFrame(model - kFirstImage, f);
+      }
     }
     s = *e ? e + 1 : e;
   }
@@ -387,8 +423,10 @@ void showPage(int page) {
     shm(p, sizeof p, "b47mon.txt");
     unlink(p);  // no old numbers: the collector writes new ones within about a second
     blankPage(page);
-    char wait[8] = "... (0)";
-    wait[5] = (char)('0' + page);
+    char wait[16] = "... (";
+    unsigned k = 5 + putUnsigned(wait + 5, (unsigned)page);
+    wait[k++] = ')';
+    wait[k] = 0;
     setText(kStatusModel, wait);  // on screen: the page event came, no data yet
     writeWant();
   }
@@ -434,9 +472,11 @@ bool appOnInit(bmw::PluginApp *self) {
   bmw::ActionDelegate d;
   d.object = self;
   typedef bool (*Stub)(void *, const bmw::Parcel &);
-  static const Stub shown[kPages] = { onVisibility<1>, onVisibility<2>, onVisibility<3>,
-                                      onVisibility<4>, onVisibility<5>, onVisibility<6> };
-  static const Stub picked[kPages] = { onPick<1>, onPick<2>, onPick<3>, onPick<4>, onPick<5>, onPick<6> };
+  static const Stub shown[kPages] = { onVisibility<1>, onVisibility<2>, onVisibility<3>, onVisibility<4>,
+                                      onVisibility<5>, onVisibility<6>, onVisibility<7>, onVisibility<8>,
+                                      onVisibility<9>, onVisibility<10> };
+  static const Stub picked[kPages] = { onPick<1>, onPick<2>, onPick<3>, onPick<4>, onPick<5>,
+                                       onPick<6>, onPick<7>, onPick<8>, onPick<9>, onPick<10> };
   for (int p = 1; p <= kPages; p++) {
     d.stub = shown[p - 1];
     self->addHandler(100u + (unsigned)p, 11u, d);  // the page's visibility
@@ -446,6 +486,7 @@ bool appOnInit(bmw::PluginApp *self) {
   bool ok = self->onInit();  // non-virtual call = the base one
   g_app = self;
   memset(g_shown, 0, sizeof g_shown);
+  memset(g_frame, 0, sizeof g_frame);
   g_page = 0;
   g_sawVisibility = false;
   g_generation++;
@@ -460,7 +501,7 @@ bool appOnInit(bmw::PluginApp *self) {
 
 #ifdef KT_MENU_HOST
 // tests: init, then steps: "v101=1" visibility, "a31" action, "F" fixture.txt becomes b47mon.txt, "t" one timer tick;
-// prints the models 49..108
+// prints the models 49..149 and the pictures 400..405
 int main(int argc, char **argv) {
   static bmw::PluginApp app;
   memset(&app, 0, sizeof app);
@@ -488,7 +529,7 @@ int main(int argc, char **argv) {
       appInvokeDataUpdate(&app, app.timerKey, p);
     }
   }
-  for (unsigned m = 49; m < 109; m++)
+  for (unsigned m = 49; m < 406; m++)
     if (app.models[m][0])
       printf("%u=%s\n", m, app.models[m]);
   printf("page=%d timers=%d\n", g_page, app.timers);

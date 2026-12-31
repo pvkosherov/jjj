@@ -63,5 +63,5 @@ cp kombitext.sh boot.sh install.bat out/
 } > out/kombitext-files.sh
 # Windows (и zip-ът там) не различава главни от малки букви: две имена, които се различават само така, се презаписват
 dup=$(ls out | tr 'A-Z' 'a-z' | sort | uniq -d); [ -z "$dup" ] || { echo "грешка: имена, еднакви без главни букви: $dup"; exit 1; }
-( cd out && sha256sum libkombitext.so libKombiMenu.so libB47Mon.so KombiMenu_ALL_Texts.zip kombitext-files.sh > SHA256SUMS )
+( cd out && sha256sum libkombitext.so libKombiMenu.so libB47Mon.so KombiMenu_ALL_Texts.zip B47Mon_ALL_Images.zip kombitext-files.sh > SHA256SUMS )
 echo "Готово: out/libkombitext.so"

@@ -15,6 +15,7 @@
 		<parameters>
 			<DescFile>{pluginDir}/B47Mon.xml</DescFile>
 			<TextDBFile>{pluginDir}/B47Mon_ALL_Texts.zip</TextDBFile>
+			<ImageDBFile>{pluginDir}/B47Mon_ALL_Images.zip</ImageDBFile>
 		</parameters>
 	</config>
 </plugin>
