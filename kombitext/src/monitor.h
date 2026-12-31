@@ -93,8 +93,9 @@ const Reading kReadings[] = {
   { 4, 83, 0x12, 0x5591, kCorr },  { 4, 84, 0x12, 0x5592, kCorr },  { 4, 85, 0x12, 0x5593, kCorr },
   { 4, 86, 0x12, 0x5594, kCorr },  { 4, 87, 0x12, 0x4459, kFuelT }, { 4, 88, 0x12, 0x44D6, kAvgL },
   // 5 Акумулатор
+  // (428C the battery's temperature and 4290 the alternator's current: refused by a G31 B47, 31.12.2026)
   { 5, 90, 0x12, 0x43C2, kSoc },   { 5, 91, 0x12, 0x0042, kVoltObd }, { 5, 92, 0x12, 0x4200, kVoltDde },
-  { 5, 93, 0x12, 0x428C, kBattT }, { 5, 94, 0x12, 0x4290, kAmps },    { 5, 95, 0x12, 0x50A6, kTenthK },
+  { 5, 93, 0x12, 0x50A6, kTenthK },
   // 6 Скоростна кутия (EGS 0x18, ZF 8HP; NBTmonitor apps/dpf/README.md "Gearbox")
   { 6, 100, 0x18, 0xDA12, kGearT }, { 6, 101, 0x18, 0x413A, kFill }, { 6, 102, 0x18, 0x4140, kRapid },
 };

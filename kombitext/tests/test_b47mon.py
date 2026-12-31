@@ -83,7 +83,7 @@ class Plugin(unittest.TestCase):
 
 
     def test_other_pages(self):
-        for page, first, n in ((3, 70, 9), (5, 90, 6), (6, 100, 3)):
+        for page, first, n in ((3, 70, 9), (5, 90, 4), (6, 100, 3)):
             m = self.run_app('a%d' % (30 + page))
             self.assertEqual(m['page'], '%d timers=1' % page)
             self.assertEqual(m['49'], '... (%d)' % page)
@@ -108,8 +108,8 @@ class Layout(unittest.TestCase):
         self.assertIn('B47Mon_ALL_Texts.zip', text(os.path.join(BUILD, 'B47Mon.manifest')))
 
     def test_ids_agree(self):
-        cells = {1: 9, 2: 9, 3: 9, 4: 9, 5: 6, 6: 3}       # kCells in b47mon.cpp
-        self.assertIn('kCells[kPages + 1] = { 0, 9, 9, 9, 9, 6, 3 }', self.src)
+        cells = {1: 9, 2: 9, 3: 9, 4: 9, 5: 4, 6: 3}       # kCells in b47mon.cpp
+        self.assertIn('kCells[kPages + 1] = { 0, 9, 9, 9, 9, 4, 3 }', self.src)
         values = {40 + 10 * p + i for p, n in cells.items() for i in range(n)}
         captions = {m + 100 for m in values}
         titles = {10} | {10 + p for p in cells} | {300 + p for p in cells}

@@ -376,7 +376,7 @@ class KombiTextTest(unittest.TestCase):
             ('4841', '1A0F'), ('4CF0', '8105'), ('42C8', '2BBB'), ('4D67', '1CB3'), ('47DC', '01B3'), ('4843', '39D6'),
             ('4846', '0C5F'), ('427F', '2147'), ('4748', '1ADE'), ('4715', '1B4E'), ('45D4', '86BD'), ('5591', '7F78'),
             ('5592', '807E'), ('5593', '7FEE'), ('5594', '8012'), ('44D6', '0024'), ('43C2', 'B6'), ('4200', '83B6'),
-            ('428C', '1C6A'), ('4290', '1B'), ('50A6', '0B05'), ('DA12', '007F'), ('413A', '00A80028FFEF00720053'),
+            ('50A6', '0B05'), ('DA12', '007F'), ('413A', '00A80028FFEF00720053'),
             ('4140', '0027002400150019001E'))) + ';0142=4142393C'
         e = self.env(KT_MODE='monitor', KT_SHM=shm, KT_GW='127.0.0.1', KT_GW_PORT='1', KT_FAKE_MOST='up', KT_FAKE_RAW=raw,
                      KT_RUN=shm / 'run')
@@ -397,8 +397,7 @@ class KombiTextTest(unittest.TestCase):
         self.assertEqual([m[str(i)] for i in range(80, 89)],
                          ['315 bar', '320 bar', '5,3 mg', '-0,42 mg', '+0,38 mg', '-0,06 mg', '+0,05 mg', '-', '1,8 l/100km'])
         m = page(5, 90)
-        self.assertEqual([m[str(i)] for i in range(90, 96)],
-                         ['55 %', '14,65 V', '13,12 V', '17 \xb0C', '27 A', '9 \xb0C'])
+        self.assertEqual([m[str(i)] for i in range(90, 94)], ['55 %', '14,65 V', '13,12 V', '9 \xb0C'])
         m = page(6, 100)
         self.assertEqual([m[str(i)] for i in range(100, 103)],
                          ['79 \xb0C', 'A 168   B 40   C -17   D 114   E 83  mbar', 'A 39   B 36   C 21   D 25   E 30  ms'])

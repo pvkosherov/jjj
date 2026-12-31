@@ -224,7 +224,7 @@ unsigned putUnsigned(char *o, unsigned v) {
 // ---- the page state -----------------------------------------------------------------------------------------------------------
 // the pages: how many value models each has (plugin/make_b47mon.py PAGES, src/monitor.h kReadings)
 const int kPages = 6;
-const unsigned kCells[kPages + 1] = { 0, 9, 9, 9, 9, 6, 3 };
+const unsigned kCells[kPages + 1] = { 0, 9, 9, 9, 9, 4, 3 };
 enum { kMaxModel = 110 };
 unsigned firstModel(int page) {
   return 40 + 10 * (unsigned)page;
