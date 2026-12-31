@@ -39,18 +39,18 @@ PAGES = [
 # static ones (frames None) always the base
 FRAMES = 21
 IMAGES = [  # (model, page, base, (x, y, w, h), frames)
-    (400, 8, 61000, (54, 192, 1114, 140), FRAMES),             # the DPF: soot 0..40 g
+    (400, 8, 61000, (54, 428, 560, 32), FRAMES),               # under the DPF: soot 0..40 g
     (401, 9, 61100, (54, 304, 260, 30), FRAMES),               # the needles: correction -1..+1 mg
     (402, 9, 61100, (334, 304, 260, 30), FRAMES),
     (403, 9, 61100, (614, 304, 260, 30), FRAMES),
     (404, 9, 61100, (894, 304, 260, 30), FRAMES),
     (405, 10, 61200, (54, 76, 342, 360), FRAMES),              # the battery: charge 0..100 %
     (406, 9, 61300, (54, 190, 1114, 110), None),               # the rail and the injectors
+    (407, 8, 61400, (54, 70, 560, 352), None),                 # the DPF (art/dpf-source.png, the owner's picture)
 ]
 INJ_X = [54 + 280 * k for k in range(4)]
 SCHEMES = {  # page: (caption x, caption y, value y, width) of each label
-    8: [(54, 76, 123, 342), (440, 76, 123, 342), (826, 76, 123, 342),
-        (54, 340, 387, 342), (440, 340, 387, 342)],
+    8: [(650, 76, 123, 300), (960, 76, 123, 300), (650, 208, 255, 300), (960, 208, 255, 300), (650, 340, 387, 300)],
     9: [(54, 76, 123, 342), (440, 76, 123, 342), (826, 76, 123, 342)] + [(x, 340, 387, 260) for x in INJ_X],
     10: [(440, 76, 123, 342), (826, 76, 123, 342), (440, 208, 255, 342), (826, 208, 255, 342)],
 }
@@ -192,25 +192,31 @@ GREEN, AMBER, RED, GREY = (76, 175, 80, 255), (230, 150, 40, 255), (215, 60, 50,
 
 
 def dpf(frame):
-    """the filter from the side, gas from the left; soot fills its channels from below (frame 20 = 40 g)"""
+    """the soot bar under the DPF: green to red up to the soot (frame 20 = 40 g), ticks every 10 g"""
     from PIL import Image, ImageDraw
-    im = Image.new('RGBA', (1114, 140))
+    im = Image.new('RGBA', (560, 32))
     d = ImageDraw.Draw(im)
-    cy = 70
-    d.rectangle((0, cy - 18, 150, cy + 18), fill=METAL)                       # the pipe in
-    d.polygon([(150, cy - 18), (230, 10), (230, 130), (150, cy + 18)], fill=METAL)
-    d.rectangle((964, cy - 18, 1114, cy + 18), fill=METAL)                    # the pipe out
-    d.polygon([(884, 10), (964, cy - 18), (964, cy + 18), (884, 130)], fill=METAL)
-    d.rounded_rectangle((226, 6, 888, 134), radius=18, fill=DARK, outline=LINE, width=4)
-    level = round(96 * frame / 20)
-    colour = GREY if frame < 12 else AMBER if frame < 16 else RED
-    if level:
-        d.rectangle((246, 118 - level, 868, 118), fill=colour)
-    for x in range(246, 869, 16):                                             # the channels' walls
-        d.line((x, 22, x, 118), fill=(70, 76, 84, 255), width=2)
-    d.rectangle((246, 22, 868, 118), outline=(90, 96, 104, 255), width=2)
-    for x in (40, 100, 1004, 1064):                                           # the gas's way
-        d.polygon([(x, cy - 10), (x + 22, cy), (x, cy + 10)], fill=DARK)
+    d.rounded_rectangle((0, 0, 559, 23), radius=6, fill=(40, 44, 50, 255))
+    end = round(556 * frame / 20)
+    for x in range(2, 2 + end):
+        t = (x - 2) / 556
+        a, b, u = (GREEN, AMBER, t * 2) if t < .5 else (AMBER, RED, t * 2 - 1)
+        d.line((x, 2, x, 21), fill=tuple(round(a[i] + (b[i] - a[i]) * u) for i in range(3)) + (255,))
+    d.rounded_rectangle((0, 0, 559, 23), radius=6, outline=LINE, width=2)
+    for g in range(5):
+        x = min(558, round(559 * g / 4))
+        d.line((x, 24, x, 31), fill=LINE, width=2)
+    return im
+
+
+def dpf_art():
+    """the owner's DPF picture, cut to the filter and made 560 x 352 with round corners"""
+    from PIL import Image, ImageDraw
+    src = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'dpf-source.png')).convert('RGBA')
+    im = src.crop((0, 225, 1254, 1015)).resize((560, 352), Image.LANCZOS)
+    mask = Image.new('L', im.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, 559, 351), radius=16, fill=255)
+    im.putalpha(mask)
     return im
 
 
@@ -249,30 +255,24 @@ def rail():
 
 
 def battery(frame):
-    """a battery filled from below with its charge (frame 20 = 100 %)"""
+    """a battery on its side, ten blocks lit up to the charge (frame 20 = 100 %), red / amber / green"""
     from PIL import Image, ImageDraw
     im = Image.new('RGBA', (342, 360))
     d = ImageDraw.Draw(im)
-    d.rectangle((96, 30, 136, 50), fill=METAL)                                # the terminals
-    d.rectangle((206, 30, 246, 50), fill=METAL)
-    d.line((106, 16, 126, 16), fill=LINE, width=4)                            # -
-    d.line((216, 16, 236, 16), fill=LINE, width=4)                            # +
-    d.line((226, 6, 226, 26), fill=LINE, width=4)
-    d.rounded_rectangle((60, 50, 282, 350), radius=16, fill=DARK, outline=LINE, width=4)
-    level = round(276 * frame / 20)
+    x0, y0, w, h = 6, 105, 310, 150
+    d.rounded_rectangle((x0, y0, x0 + w, y0 + h), radius=14, fill=DARK, outline=LINE, width=4)
+    d.rounded_rectangle((x0 + w, y0 + 45, x0 + w + 18, y0 + h - 45), radius=4, fill=METAL)
+    lit = frame // 2  # whole tenths: 44 % = 4
     colour = RED if frame <= 6 else AMBER if frame <= 10 else GREEN
-    if level:
-        d.rectangle((72, 338 - level, 270, 338), fill=colour)
-    for k in range(1, 10):                                                    # tenths
-        y = 338 - round(27.6 * k)
-        d.line((72, y, 82, y), fill=LINE, width=2)
-        d.line((260, y, 270, y), fill=LINE, width=2)
+    for i in range(10):
+        bx = x0 + 11 + i * 29
+        d.rounded_rectangle((bx, y0 + 14, bx + 23, y0 + h - 14), radius=4, fill=colour if i < lit else (45, 50, 58, 255))
     return im
 
 
 def pictures():
     """{image id: picture}; the four needles share one set"""
-    out = {61300: rail()}
+    out = {61300: rail(), 61400: dpf_art()}
     for base, draw in ((61000, dpf), (61100, needle), (61200, battery)):
         for f in range(FRAMES):
             out[base + f] = draw(f)

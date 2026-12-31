@@ -136,13 +136,13 @@ class Layout(unittest.TestCase):
         self.assertEqual(collector, values)
         # the pictures: models 400.. in the XML, the plugin and the collector; every frame in the images zip
         images = {int(m.get('id')): int(m.get('imageId')) for m in self.app.iter('imageIdModel')}
-        self.assertEqual(images, {400: 61000, 401: 61100, 402: 61100, 403: 61100, 404: 61100, 405: 61200, 406: 61300})
+        self.assertEqual(images, {400: 61000, 401: 61100, 402: 61100, 403: 61100, 404: 61100, 405: 61200, 406: 61300, 407: 61400})
         self.assertIn('kImageBase[kImages] = { 61000, 61100, 61100, 61100, 61100, 61200 }', self.src)
         self.assertIn('kImagePage[kImages] = { 8, 9, 9, 9, 9, 10 }', self.src)
         self.assertEqual(sorted(int(m) for m in re.findall(r'k\w+, (40\d), -?\d+, \d+ \}', self.mon)), [400, 401, 402, 403, 404, 405])
         with zipfile.ZipFile(os.path.join(BUILD, 'B47Mon_ALL_Images.zip')) as z:
             names = set(z.namelist())
-        need = {'61300.png'} | {'%d.png' % (b + f) for b in (61000, 61100, 61200) for f in range(21)}
+        need = {'61300.png', '61400.png'} | {'%d.png' % (b + f) for b in (61000, 61100, 61200) for f in range(21)}
         self.assertEqual(names, need)
         self.assertIn('<ImageDBFile>{pluginDir}/B47Mon_ALL_Images.zip</ImageDBFile>', text(os.path.join(BUILD, 'B47Mon.manifest')))
         for img in self.app.iter('image'):
