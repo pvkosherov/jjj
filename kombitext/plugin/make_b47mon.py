@@ -14,12 +14,12 @@ import io, os, sys, zipfile
 TITLE = 'B47 Монитор'
 # (page, title, english state text, [labels]); page p's state is 100 + p, its button's raAction 30 + p, cell i's value model
 # 40 + 10 p + i (src/monitor.h kReadings), its caption model and text id the value's + 100. A label starting with "*"
-# takes a whole row (the gearbox's clutches A..E, the fault codes). The schemes (8..10) place their cells and pictures
-# themselves (SCHEMES).
+# takes a whole row (the gearbox's clutches A..E, the fault codes). The schemes (8..10) and the DPF page place their
+# cells themselves (SCHEMES).
 PAGES = [
     (1, 'Двигател', 'Engine', ['Антифриз', 'Масло', 'Обороти', 'Ниво на маслото', 'Налягане масло', 'Гориво',
                               'Турбо', 'Горивна рейка', 'Всмукан въздух']),
-    (2, 'DPF', 'DPF', ['Сажди', 'Пепел', 'Регенерация', 'Преди DPF', 'Разлика налягане', 'От регенерация',
+    (2, 'DPF', 'DPF', ['Сажди', 'Пепел', 'Регенерация', 'Преди DPF', 'Диференциално налягане', 'От регенерация',
                        'Регенерации', 'Ресурс DPF']),
     (3, 'Турбо', 'Turbo', ['Налягане', 'Желано налягане', 'Турбина', 'Въздушна маса',
                            'След интеркулера', 'Всмукан въздух', 'Абсолютно', 'Атмосферно', 'Обороти']),
@@ -29,7 +29,7 @@ PAGES = [
     (6, 'Скоростна кутия', 'Gearbox', ['Масло на кутията', '*Пълнене на съединителите A-E',
                                        '*Бързо пълнене A-E']),
     (7, 'Грешки', 'Faults', ['*Двигател (DDE)      * = активна в момента', '*Скоростна кутия (EGS)']),
-    (8, 'Схема DPF', 'DPF scheme', ['Сажди', 'Разлика налягане', 'Пепел', 'Преди DPF', 'Регенерация']),
+    (8, 'Схема DPF', 'DPF scheme', ['Сажди', 'Диференциално налягане', 'Пепел', 'Преди DPF', 'Регенерация']),
     (9, 'Схема дюзи', 'Injectors', ['Горивна рейка', 'Желано в рейка', 'Впръскано', 'Цилиндър 1', 'Цилиндър 2',
                                     'Цилиндър 3', 'Цилиндър 4']),
     (10, 'Схема акумулатор', 'Battery scheme', ['Заряд', 'Напрежение', 'Напрежение DDE', 'Навън']),
@@ -38,20 +38,22 @@ PAGES = [
 # the pictures: model 400 + j shows image base + frame (frames 0..20, src/b47mon.cpp kImageBase, src/monitor.h); the
 # static ones (frames None) always the base
 FRAMES = 21
+INJ_X = [54 + 280 * k for k in range(4)]
 IMAGES = [  # (model, page, base, (x, y, w, h), frames)
     (400, 8, 61000, (54, 428, 560, 32), FRAMES),               # under the DPF: soot 0..40 g
-    (401, 9, 61100, (54, 304, 260, 30), FRAMES),               # the needles: correction -1..+1 mg
-    (402, 9, 61100, (334, 304, 260, 30), FRAMES),
-    (403, 9, 61100, (614, 304, 260, 30), FRAMES),
-    (404, 9, 61100, (894, 304, 260, 30), FRAMES),
+    (401, 9, 61100, (154, 330, 175, 30), FRAMES),              # the needles: correction -1..+1 mg
+    (402, 9, 61100, (434, 330, 175, 30), FRAMES),
+    (403, 9, 61100, (714, 330, 175, 30), FRAMES),
+    (404, 9, 61100, (994, 330, 175, 30), FRAMES),
     (405, 10, 61200, (54, 76, 342, 360), FRAMES),              # the battery: charge 0..100 %
-    (406, 9, 61300, (54, 190, 1114, 110), None),               # the rail and the injectors
     (407, 8, 61400, (54, 70, 560, 352), None),                 # the DPF (art/dpf-source.png, the owner's picture)
-]
-INJ_X = [54 + 280 * k for k in range(4)]
+] + [(m, 9, 61300, (x, 190, 96, 250), None) for m, x in zip((406, 408, 409, 410), INJ_X)]  # the owner's injector
 SCHEMES = {  # page: (caption x, caption y, value y, width) of each label
-    8: [(650, 76, 123, 300), (960, 76, 123, 300), (650, 208, 255, 300), (960, 208, 255, 300), (650, 340, 387, 300)],
-    9: [(54, 76, 123, 342), (440, 76, 123, 342), (826, 76, 123, 342)] + [(x, 340, 387, 260) for x in INJ_X],
+    # the differential pressure's long caption gets a double cell on the last row
+    2: [(54, 76, 123, 342), (440, 76, 123, 342), (826, 76, 123, 342), (54, 208, 255, 342), (440, 340, 387, 728),
+        (440, 208, 255, 342), (826, 208, 255, 342), (54, 340, 387, 342)],
+    8: [(650, 76, 123, 300), (650, 340, 387, 518), (960, 76, 123, 300), (650, 208, 255, 300), (960, 208, 255, 300)],
+    9: [(54, 76, 123, 342), (440, 76, 123, 342), (826, 76, 123, 342)] + [(x + 100, 196, 243, 175) for x in INJ_X],
     10: [(440, 76, 123, 342), (826, 76, 123, 342), (440, 208, 255, 342), (826, 208, 255, 342)],
 }
 STATUS = 49
@@ -147,7 +149,7 @@ def xml():
         o += props(54, 18, 1114, 40) + ['          </label>']
         for model, on, _, (x, y, w, h), _ in IMAGES:
             if on == page:
-                o.append('          <image id="%d" model="%d">' % (state * 100 + 90 + model - 400, model))
+                o.append('          <image id="%d" model="%d">' % (state * 100 + 70 + model - 400, model))
                 o += props(x, y, w, h)[:-1] + ['              <property id="2" value="false" />',
                                                '              <property id="3" value="true" />',
                                                '            </properties>', '          </image>']
@@ -223,34 +225,28 @@ def dpf_art():
 def needle(frame):
     """a scale from -1 to +1 mg with a dot at the injector's correction (frame 10 = 0)"""
     from PIL import Image, ImageDraw
-    im = Image.new('RGBA', (260, 30))
+    im = Image.new('RGBA', (175, 30))
     d = ImageDraw.Draw(im)
-    d.line((10, 15, 250, 15), fill=GREY, width=3)
+    def at(f):
+        return 9 + round(157 * f / 20)
+    d.line((at(0), 15, at(20), 15), fill=GREY, width=3)
     for f, h in ((0, 8), (5, 5), (10, 11), (15, 5), (20, 8)):
-        x = 10 + 12 * f
-        d.line((x, 15 - h, x, 15 + h), fill=LINE, width=2)
+        d.line((at(f), 15 - h, at(f), 15 + h), fill=LINE, width=2)
     off = abs(frame - 10)
     colour = GREEN if off <= 3 else AMBER if off <= 6 else RED
-    x = 10 + 12 * frame
+    x = at(frame)
     d.ellipse((x - 9, 6, x + 9, 24), fill=colour, outline=(255, 255, 255, 255), width=2)
     return im
 
 
-def rail():
-    """the common rail with the four injectors below it, at the needles' places"""
-    from PIL import Image, ImageDraw
-    im = Image.new('RGBA', (1114, 110))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle((40, 6, 1074, 30), radius=12, fill=METAL, outline=LINE, width=2)
-    d.rectangle((0, 14, 40, 22), fill=METAL)                                  # from the pump
-    for k in range(4):
-        cx = 280 * k + 130
-        d.rectangle((cx - 4, 30, cx + 4, 40), fill=METAL)
-        d.rounded_rectangle((cx - 16, 40, cx + 16, 86), radius=6, fill=(120, 128, 138, 255), outline=LINE, width=2)
-        d.rectangle((cx - 16, 50, cx + 16, 56), fill=(70, 130, 200, 255))  # the coil
-        d.polygon([(cx - 8, 86), (cx + 8, 86), (cx + 3, 98), (cx - 3, 98)], fill=METAL)
-        for dx in (-14, 0, 14):                                               # the spray
-            d.line((cx, 99, cx + dx, 109), fill=(120, 170, 230, 255), width=2)
+def injector():
+    """the owner's injector picture, 96 x 250 (one beside each cylinder's values)"""
+    from PIL import Image
+    src = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art', 'injector-source.png')).convert('RGBA')
+    one = src.crop(src.getchannel('A').getbbox())
+    one = one.resize((round(one.width * 250 / one.height), 250), Image.LANCZOS)
+    im = Image.new('RGBA', (96, 250))
+    im.paste(one, ((96 - one.width) // 2, 0), one)
     return im
 
 
@@ -272,7 +268,7 @@ def battery(frame):
 
 def pictures():
     """{image id: picture}; the four needles share one set"""
-    out = {61300: rail(), 61400: dpf_art()}
+    out = {61300: injector(), 61400: dpf_art()}
     for base, draw in ((61000, dpf), (61100, needle), (61200, battery)):
         for f in range(FRAMES):
             out[base + f] = draw(f)

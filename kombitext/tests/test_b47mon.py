@@ -136,7 +136,7 @@ class Layout(unittest.TestCase):
         self.assertEqual(collector, values)
         # the pictures: models 400.. in the XML, the plugin and the collector; every frame in the images zip
         images = {int(m.get('id')): int(m.get('imageId')) for m in self.app.iter('imageIdModel')}
-        self.assertEqual(images, {400: 61000, 401: 61100, 402: 61100, 403: 61100, 404: 61100, 405: 61200, 406: 61300, 407: 61400})
+        self.assertEqual(images, {400: 61000, 401: 61100, 402: 61100, 403: 61100, 404: 61100, 405: 61200, 406: 61300, 407: 61400, 408: 61300, 409: 61300, 410: 61300})
         self.assertIn('kImageBase[kImages] = { 61000, 61100, 61100, 61100, 61100, 61200 }', self.src)
         self.assertIn('kImagePage[kImages] = { 8, 9, 9, 9, 9, 10 }', self.src)
         self.assertEqual(sorted(int(m) for m in re.findall(r'k\w+, (40\d), -?\d+, \d+ \}', self.mon)), [400, 401, 402, 403, 404, 405])
